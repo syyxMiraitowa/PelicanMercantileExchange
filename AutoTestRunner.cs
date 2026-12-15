@@ -5,6 +5,7 @@ using StardewModdingAPI.Events;
 using StardewValley;
 using StardewValley.Menus;
 using StardewValley.Objects;
+using StardewValley.TerrainFeatures;
 using xTile.Dimensions;
 using SObject = StardewValley.Object;
 
@@ -537,6 +538,162 @@ internal static class AutoTestRunner
                 break;
 
             case 21:
+                // Phase 3 Tests: 3 New Farmland Estates, Leasing, Bank Mortgage, Buyout, YAAW Watering & Greenhouse
+                Game1.exitActiveMenu();
+                var sdEst = ModEntry.SaveData!;
+                sdEst.CreditScore = 750;
+                Game1.player.Money = 4_000_000;
+
+                var meadowLoc = Game1.getLocationFromName(EstateMapBuilder.MeadowFarmId);
+                var wineryLoc = Game1.getLocationFromName(EstateMapBuilder.OakWineryId);
+                var greenhouseLoc = Game1.getLocationFromName(EstateMapBuilder.RoyalGreenhouseId);
+                Record("T14_EstatesLoadedAndGreenhouseFlag",
+                    meadowLoc != null && wineryLoc != null && greenhouseLoc != null && greenhouseLoc.IsGreenhouse,
+                    $"Meadow={meadowLoc != null}, Winery={wineryLoc != null}, Greenhouse={greenhouseLoc != null}, IsGH={greenhouseLoc?.IsGreenhouse}");
+
+                var estMenu = new MercantileExchangeMenu(0);
+                Game1.activeClickableMenu = estMenu;
+                var tab3 = estMenu.TestGetTabBounds(3);
+                estMenu.receiveLeftClick(tab3.Center.X, tab3.Center.Y);
+
+                int preLoans = sdEst.ActiveLoans.Count;
+                // Lease MeadowFarm (idx 0), 30%-Mortgage OakWinery (idx 1), Full-Buyout RoyalGreenhouse (idx 2)
+                estMenu.receiveLeftClick(estMenu.TestEstateLeaseBtn(0).Center.X, estMenu.TestEstateLeaseBtn(0).Center.Y);
+                estMenu.receiveLeftClick(estMenu.TestEstateMortgageBtn(1).Center.X, estMenu.TestEstateMortgageBtn(1).Center.Y);
+                estMenu.receiveLeftClick(estMenu.TestEstateBuyoutBtn(2).Center.X, estMenu.TestEstateBuyoutBtn(2).Center.Y);
+
+                bool estUiOk = sdEst.Estates[EstateMapBuilder.MeadowFarmId].Status == EstateOwnershipStatus.Leased
+                    && sdEst.Estates[EstateMapBuilder.OakWineryId].Status == EstateOwnershipStatus.Owned
+                    && sdEst.Estates[EstateMapBuilder.RoyalGreenhouseId].Status == EstateOwnershipStatus.Owned
+                    && sdEst.ActiveLoans.Count == preLoans + 1;
+                Record("T15_EstateLeaseMortgageBuyoutUI", estUiOk,
+                    $"Meadow={sdEst.Estates[EstateMapBuilder.MeadowFarmId].Status}, Winery={sdEst.Estates[EstateMapBuilder.OakWineryId].Status}, GH={sdEst.Estates[EstateMapBuilder.RoyalGreenhouseId].Status}, LoansDelta={sdEst.ActiveLoans.Count - preLoans}");
+
+                QueueScreenshot("17_estate_center_ui.png", delayFrames: 6);
+                _phase = 22;
+                break;
+
+            case 22:
+                // Warp to MeadowFarm and test Diggable soil, Water canal, YetAnotherAutoWatering & Keg placement
+                Game1.exitActiveMenu();
+                StartWarp(EstateMapBuilder.MeadowFarmId, 24, 18, 0);
+                _phase = 23;
+                break;
+
+            case 23:
+                var mf = Game1.currentLocation!;
+                bool diggable = mf.doesTileHaveProperty(15, 11, "Diggable", "Back") != null;
+                bool waterCanRefill = mf.CanRefillWateringCanOnTile(20, 5);
+
+                for (int py = 11; py <= 12; py++)
+                {
+                    for (int px = 15; px <= 17; px++)
+                    {
+                        var plotTile = new Vector2(px, py);
+                        mf.terrainFeatures.Remove(plotTile);
+                        var hd = new HoeDirt();
+                        mf.terrainFeatures.Add(plotTile, hd);
+                        hd.plant("472", Game1.player, isFertilizer: false);
+                    }
+                }
+
+                var keg = ItemRegistry.Create<SObject>("(BC)12");
+                keg.TileLocation = new Vector2(23, 20);
+                mf.Objects[new Vector2(23, 20)] = keg;
+
+                _subWaitTicks = 0;
+                _phase = 230;
+                Record("T16_MeadowFarmMapProperties", diggable && waterCanRefill, $"Diggable(15,11)={diggable}, Water(20,5)={waterCanRefill}");
+                break;
+
+            case 230:
+                _subWaitTicks++;
+                if (_subWaitTicks < 8)
+                    return;
+
+                var wateredDirt = Game1.currentLocation?.terrainFeatures.TryGetValue(new Vector2(15, 11), out var tf) == true ? tf as HoeDirt : null;
+                Record("T16_YetAnotherAutoWateringNativeCompat", wateredDirt != null && wateredDirt.isWatered(),
+                    $"CropPresent={wateredDirt?.crop != null}, IsWatered={wateredDirt?.isWatered()}");
+
+                QueueScreenshot("18_estate_meadow_farm.png", delayFrames: 6);
+                _phase = 24;
+                break;
+
+            case 24:
+                // Warp to OakWinery & verify artisan patio + orchard
+                StartWarp(EstateMapBuilder.OakWineryId, 23, 18, 0);
+                _phase = 25;
+                break;
+
+            case 25:
+                var ow = Game1.currentLocation!;
+                for (int kx = 25; kx <= 28; kx++)
+                {
+                    var wk = ItemRegistry.Create<SObject>("(BC)12");
+                    wk.TileLocation = new Vector2(kx, 15);
+                    ow.Objects[new Vector2(kx, 15)] = wk;
+                }
+                for (int wy = 15; wy <= 16; wy++)
+                {
+                    for (int wx = 15; wx <= 17; wx++)
+                    {
+                        var wTile = new Vector2(wx, wy);
+                        ow.terrainFeatures.Remove(wTile);
+                        var wDirt = new HoeDirt();
+                        ow.terrainFeatures.Add(wTile, wDirt);
+                        wDirt.plant("472", Game1.player, isFertilizer: false);
+                    }
+                }
+
+                QueueScreenshot("19_estate_oak_winery.png", delayFrames: 6);
+                _phase = 26;
+                break;
+
+            case 26:
+                // Warp to RoyalGreenhouse & verify out-of-season Starfruit planting (486) in Spring!
+                StartWarp(EstateMapBuilder.RoyalGreenhouseId, 10, 21, 0);
+                _phase = 27;
+                break;
+
+            case 27:
+                var gh = Game1.currentLocation!;
+                bool ghDig = gh.doesTileHaveProperty(10, 14, "Diggable", "Back") != null;
+                var ghTile = new Vector2(10, 14);
+                gh.terrainFeatures.Remove(ghTile);
+                var ghDirt = new HoeDirt();
+                gh.terrainFeatures.Add(ghTile, ghDirt);
+                bool plantedStarfruit = ghDirt.plant("486", Game1.player, isFertilizer: false);
+                Record("T17_RoyalGreenhouseOutOfSeasonPlant", gh.IsGreenhouse && ghDig && plantedStarfruit,
+                    $"IsGH={gh.IsGreenhouse}, Diggable={ghDig}, StarfruitInSpring={plantedStarfruit}");
+
+                QueueScreenshot("20_estate_royal_greenhouse.png", delayFrames: 6);
+                _phase = 28;
+                break;
+
+            case 28:
+                // Test T18: 3-day rent default safe evacuation returning Keg (BC)12 from MeadowFarm into SuperSharedChest!
+                var sdEvac = ModEntry.SaveData!;
+                int kegsBefore = SuperChestBridge.CountItemAvailable("(BC)12");
+                Game1.player.Money = 0;
+                sdEvac.DemandDepositBalance = 0;
+
+                for (int d = 0; d < 12; d++)
+                {
+                    if (sdEvac.Estates[EstateMapBuilder.MeadowFarmId].Status == EstateOwnershipStatus.Unowned)
+                        break;
+                    int nextD = sdEvac.LastProcessedTotalDays + 1;
+                    MarketEngine.AdvanceDailyMarket(sdEvac, nextD, isFirstInit: false);
+                    BankEngine.ProcessDailyBankTick(sdEvac, nextD);
+                    CaravanEngine.ProcessDailyCaravanTick(sdEvac, nextD);
+                    EstateEngine.ProcessDailyEstateTick(sdEvac, nextD);
+                    sdEvac.LastProcessedTotalDays = nextD;
+                }
+
+                int kegsAfter = SuperChestBridge.CountItemAvailable("(BC)12");
+                Record("T18_RentDefaultSafeEvacuationToSuperChest",
+                    sdEvac.Estates[EstateMapBuilder.MeadowFarmId].Status == EstateOwnershipStatus.Unowned && kegsAfter > kegsBefore,
+                    $"MeadowStatus={sdEvac.Estates[EstateMapBuilder.MeadowFarmId].Status}, KegsBefore={kegsBefore}, KegsAfter={kegsAfter}");
+
                 Game1.exitActiveMenu();
                 FinishAndExit();
                 break;

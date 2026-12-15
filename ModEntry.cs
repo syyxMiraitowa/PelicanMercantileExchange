@@ -133,6 +133,18 @@ public sealed class ModEntry : Mod
                 EconomyPatches.PatchTownSignpost(asset.AsMap().Data);
             }, AssetEditPriority.Late);
         }
+        else if (e.NameWithoutLocale.IsEquivalentTo("Data/Locations"))
+        {
+            e.Edit(asset =>
+            {
+                EstateMapBuilder.RegisterLocations(asset.AsDictionary<string, StardewValley.GameData.Locations.LocationData>().Data);
+            });
+        }
+        else if (e.NameWithoutLocale.BaseName.StartsWith("Maps/Custom_PME_", StringComparison.OrdinalIgnoreCase))
+        {
+            string name = e.NameWithoutLocale.BaseName;
+            e.LoadFrom(() => EstateMapBuilder.BuildMapForAsset(name), AssetLoadPriority.Exclusive);
+        }
     }
 
     private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
@@ -148,16 +160,33 @@ public sealed class ModEntry : Mod
 
         MarketEngine.EnsureInitialized(SaveData);
         CaravanEngine.EnsureWeeklyOrders(SaveData, SaveData.LastProcessedTotalDays >= 0 ? SaveData.LastProcessedTotalDays : Game1.Date.TotalDays);
+        EstateEngine.EnsureEstatesInitialized(SaveData);
+        ApplyEstateLocationFlags();
 
         GameLocation? town = Game1.getLocationFromName("Town");
         if (town?.Map != null)
             EconomyPatches.PatchTownSignpost(town.Map);
     }
 
+    private static void ApplyEstateLocationFlags()
+    {
+        foreach (var def in EstateMapBuilder.AllEstates)
+        {
+            GameLocation? loc = Game1.getLocationFromName(def.LocationName);
+            if (loc == null)
+                continue;
+
+            loc.isOutdoors.Value = def.IsOutdoors;
+            loc.isGreenhouse.Value = def.IsGreenhouse;
+        }
+    }
+
     private void OnDayStarted(object? sender, DayStartedEventArgs e)
     {
         if (!Config.EnableMod || SaveData == null)
             return;
+
+        ApplyEstateLocationFlags();
 
         int today = Game1.Date.TotalDays;
         if (SaveData.LastProcessedTotalDays != today)
@@ -166,15 +195,15 @@ public sealed class ModEntry : Mod
             MarketEngine.AdvanceDailyMarket(SaveData, today, isFirstInit: isInit);
             var bankNotes = isInit ? new List<string>() : BankEngine.ProcessDailyBankTick(SaveData, today);
             var caravanNotes = isInit ? new List<string>() : CaravanEngine.ProcessDailyCaravanTick(SaveData, today);
+            var estateNotes = isInit ? new List<string>() : EstateEngine.ProcessDailyEstateTick(SaveData, today);
             if (isInit)
+            {
                 CaravanEngine.EnsureWeeklyOrders(SaveData, today);
+                EstateEngine.EnsureEstatesInitialized(SaveData);
+            }
             SaveData.LastProcessedTotalDays = today;
 
-            foreach (string note in bankNotes)
-            {
-                Game1.addHUDMessage(new HUDMessage(note, HUDMessage.newQuest_type));
-            }
-            foreach (string note in caravanNotes)
+            foreach (string note in bankNotes.Concat(caravanNotes).Concat(estateNotes))
             {
                 Game1.addHUDMessage(new HUDMessage(note, HUDMessage.newQuest_type));
             }
@@ -306,7 +335,7 @@ public sealed class ModEntry : Mod
     {
         helper.ConsoleCommands.Add(
             "pme_open",
-            "立即打开《星露谷商会与商业银行》主界面（用法：pme_open [market|bank|caravan]）。",
+            "立即打开《星露谷商会与商业银行》主界面（用法：pme_open [market|bank|caravan|estate]）。",
             (_, args) =>
             {
                 if (!Context.IsWorldReady || SaveData == null)
@@ -319,9 +348,22 @@ public sealed class ModEntry : Mod
                 {
                     if (args[0].Equals("bank", StringComparison.OrdinalIgnoreCase)) tab = 1;
                     else if (args[0].Equals("caravan", StringComparison.OrdinalIgnoreCase)) tab = 2;
+                    else if (args[0].Equals("estate", StringComparison.OrdinalIgnoreCase)) tab = 3;
                 }
                 Game1.activeClickableMenu = new MercantileExchangeMenu(tab);
                 Monitor.Log("已打开商会与银行界面。", LogLevel.Info);
+            });
+
+        helper.ConsoleCommands.Add(
+            "pme_estate_warp",
+            "快捷传送至3套新扩展庄园地图（用法：pme_estate_warp [0|1|2]：0晴风农庄 1橡木酒庄 2皇家恒温花房）。",
+            (_, args) =>
+            {
+                if (!Context.IsWorldReady) return;
+                int idx = (args.Length > 0 && int.TryParse(args[0], out int i)) ? Math.Clamp(i, 0, 2) : 0;
+                var def = EstateMapBuilder.AllEstates[idx];
+                Game1.warpFarmer(def.LocationName, def.ArrivalX, def.ArrivalY, 0);
+                Monitor.Log($"已传送至【{def.DisplayName}】。", LogLevel.Info);
             });
 
         helper.ConsoleCommands.Add(
@@ -369,8 +411,9 @@ public sealed class ModEntry : Mod
                     MarketEngine.AdvanceDailyMarket(SaveData, simDay, isFirstInit: false);
                     var notes = BankEngine.ProcessDailyBankTick(SaveData, simDay);
                     var cNotes = CaravanEngine.ProcessDailyCaravanTick(SaveData, simDay);
+                    var eNotes = EstateEngine.ProcessDailyEstateTick(SaveData, simDay);
                     SaveData.LastProcessedTotalDays = simDay;
-                    foreach (string n in notes.Concat(cNotes))
+                    foreach (string n in notes.Concat(cNotes).Concat(eNotes))
                         Monitor.Log("  " + n, LogLevel.Info);
                 }
                 Monitor.Log($"已模拟结算 {days} 天的市场行情与银行利息/存贷款账期！活期余额={SaveData.DemandDepositBalance:N0}g，信用分={SaveData.CreditScore}。", LogLevel.Info);

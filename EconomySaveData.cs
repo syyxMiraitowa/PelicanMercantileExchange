@@ -75,6 +75,25 @@ public sealed class OceanVentureRecord
     public int ReturnTotalDays { get; set; } // DepartTotalDays + 3
 }
 
+public enum EstateOwnershipStatus
+{
+    Unowned = 0,
+    Leased = 1,
+    Owned = 2
+}
+
+public sealed class EstateRecord
+{
+    public string LocationName { get; set; } = "";
+    public EstateOwnershipStatus Status { get; set; } = EstateOwnershipStatus.Unowned;
+    public int NextRentDueTotalDays { get; set; } = -1;
+    public int RentOverdueDays { get; set; } = 0;
+    public string MortgageLoanId { get; set; } = "";
+    public int ButlerTier { get; set; } = 0; // 0=无, 1=初级农夫(2万/周), 2=全能总管(5.5万/周)
+    public string AutoSeedItemId { get; set; } = "";
+    public bool AutoManageArtisan { get; set; } = true;
+}
+
 public sealed class EconomySaveData
 {
     public const string SaveDataKey = "Antigravity.PelicanMercantileExchange.SaveData.v1";
@@ -113,6 +132,10 @@ public sealed class EconomySaveData
     public List<string> RecentCaravanLogs { get; set; } = new();
     public long TotalVentureNetProfit { get; set; } = 0;
 
-    // ---- Reserved Extensible State for Phases 3 ~ 5 ----
+    // ---- Phase 3 & 4: New Estates (Lease/Buyout/Mortgage) & Physical Butlers ----
+    public Dictionary<string, EstateRecord> Estates { get; set; } = new();
+    public List<string> RecentEstateLogs { get; set; } = new();
+
+    // ---- Reserved Extensible State for Phases 4 ~ 5 ----
     public Dictionary<string, string> ExtensionData { get; set; } = new();
 }

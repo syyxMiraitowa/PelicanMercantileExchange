@@ -75,6 +75,35 @@ public static class EconomyPatches
             Game1.activeClickableMenu = new MercantileExchangeMenu();
             return true;
         });
+
+        GameLocation.RegisterTileAction("PelicanExchange_EstateSign", (loc, args, _, _) =>
+        {
+            if (!ModEntry.Config.EnableMod)
+                return false;
+
+            string estateId = args.Length > 1 ? args[1] : loc.Name;
+            string estateTitle = EstateMapBuilder.AllEstates.FirstOrDefault(e => e.LocationName == estateId)?.DisplayName ?? "商会庄园";
+            var choices = new[]
+            {
+                new Response("OpenEstateUI", "打开商会地产与经济中心"),
+                new Response("ReturnTown", "乘商会马车返回鹈鹕镇广场"),
+                new Response("Cancel", "继续视察庄园")
+            };
+            loc.createQuestionDialogue($"【{estateTitle}】商会地产服务路牌：", choices, (_, answer) =>
+            {
+                if (answer == "OpenEstateUI")
+                {
+                    Game1.playSound("bigSelect");
+                    Game1.activeClickableMenu = new MercantileExchangeMenu(3);
+                }
+                else if (answer == "ReturnTown")
+                {
+                    Game1.playSound("wand");
+                    Game1.warpFarmer("Town", TownSignX, TownSignY + 1, 2);
+                }
+            });
+            return true;
+        });
     }
 
     public static void PatchTownSignpost(Map map)

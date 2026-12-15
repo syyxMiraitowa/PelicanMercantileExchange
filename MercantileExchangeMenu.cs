@@ -12,7 +12,8 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     {
         Market = 0,
         Bank = 1,
-        Caravan = 2
+        Caravan = 2,
+        Estate = 3
     }
 
     private const int MenuW = 940;
@@ -52,6 +53,14 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     private readonly List<(string Id, Rectangle Rect)> _closeFuturesBtns = new();
     private readonly Rectangle[] _ventureTierBtns = new Rectangle[3];
 
+    // ---- Phase 3: Estate Leasing, Buyout & Mortgage Controls ----
+    private readonly Rectangle[] _estateTopLeftBtns = new Rectangle[3];
+    private readonly Rectangle[] _estateTopRightBtns = new Rectangle[3];
+    private readonly Rectangle[] _estateTopFullBtns = new Rectangle[3];
+    private readonly Rectangle[] _estateBotLeftBtns = new Rectangle[3];
+    private readonly Rectangle[] _estateBotRightBtns = new Rectangle[3];
+    private readonly Rectangle[] _estateBotFullBtns = new Rectangle[3];
+
     private string _statusMessage = "";
     private bool _statusIsError;
     private string _hoverText = "";
@@ -72,6 +81,13 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     internal Rectangle TestFuturesLongBtn => _futuresLongBtn;
     internal Rectangle TestFuturesShortBtn => _futuresShortBtn;
     internal Rectangle TestVentureTierBtn(int idx) => idx >= 0 && idx < _ventureTierBtns.Length ? _ventureTierBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestEstateLeaseBtn(int idx) => idx >= 0 && idx < 3 ? _estateTopLeftBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestEstateMortgageBtn(int idx) => idx >= 0 && idx < 3 ? _estateTopRightBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestEstateBuyoutBtn(int idx, bool alreadyLeased = false) =>
+        idx >= 0 && idx < 3 ? (alreadyLeased ? _estateBotLeftBtns[idx] : _estateBotFullBtns[idx]) : Rectangle.Empty;
+    internal Rectangle TestEstateWarpBtn(int idx, bool isOwned = false) =>
+        idx >= 0 && idx < 3 ? (isOwned ? _estateTopFullBtns[idx] : _estateTopLeftBtns[idx]) : Rectangle.Empty;
+    internal Rectangle TestEstateCancelLeaseBtn(int idx) => idx >= 0 && idx < 3 ? _estateBotRightBtns[idx] : Rectangle.Empty;
     internal string TestStatusMessage => _statusMessage;
 
     public MercantileExchangeMenu(int initialTab = 0)
@@ -86,15 +102,17 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         {
             1 => PageTab.Bank,
             2 => PageTab.Caravan,
+            3 => PageTab.Estate,
             _ => PageTab.Market
         };
 
-        // Top Wooden Tabs
-        int tabX = xPositionOnScreen + 32;
+        // Top Wooden Tabs (158px wide, 6px gap so Phases 1~5 all fit cleanly along the top edge)
+        int tabX = xPositionOnScreen + 28;
         int tabY = yPositionOnScreen - 56;
-        _topTabs.Add((PageTab.Market, new ClickableComponent(new Rectangle(tabX, tabY, 172, 60), "Market"), ItemRegistry.Create("(O)348"), "今日行情"));
-        _topTabs.Add((PageTab.Bank, new ClickableComponent(new Rectangle(tabX + 180, tabY, 172, 60), "Bank"), ItemRegistry.Create("(O)336"), "商业银行"));
-        _topTabs.Add((PageTab.Caravan, new ClickableComponent(new Rectangle(tabX + 360, tabY, 188, 60), "Caravan"), ItemRegistry.Create("(O)373"), "商队与风投"));
+        _topTabs.Add((PageTab.Market, new ClickableComponent(new Rectangle(tabX, tabY, 158, 60), "Market"), ItemRegistry.Create("(O)348"), "今日行情"));
+        _topTabs.Add((PageTab.Bank, new ClickableComponent(new Rectangle(tabX + 164, tabY, 158, 60), "Bank"), ItemRegistry.Create("(O)336"), "商业银行"));
+        _topTabs.Add((PageTab.Caravan, new ClickableComponent(new Rectangle(tabX + 328, tabY, 158, 60), "Caravan"), ItemRegistry.Create("(O)373"), "商队风投"));
+        _topTabs.Add((PageTab.Estate, new ClickableComponent(new Rectangle(tabX + 492, tabY, 158, 60), "Estate"), ItemRegistry.Create("(O)709"), "地产中心"));
 
         foreach (var sec in MarketEngine.AllSectors)
         {
@@ -194,6 +212,22 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         {
             _ventureTierBtns[i] = new Rectangle(rPanX + 16 + i * 136, venY + 46, 128, 46);
         }
+
+        // Estate Tab Controls (3 vertical estate cards)
+        for (int i = 0; i < 3; i++)
+        {
+            int cardX = x0 + 32;
+            int cardY = y0 + 110 + i * 154;
+            int cardRight = cardX + 876;
+            int colX = cardRight - 318;
+            _estateTopLeftBtns[i] = new Rectangle(colX, cardY + 14, 146, 46);
+            _estateTopRightBtns[i] = new Rectangle(colX + 154, cardY + 14, 148, 46);
+            _estateTopFullBtns[i] = new Rectangle(colX, cardY + 14, 302, 48);
+
+            _estateBotLeftBtns[i] = new Rectangle(colX, cardY + 72, 146, 46);
+            _estateBotRightBtns[i] = new Rectangle(colX + 154, cardY + 72, 148, 46);
+            _estateBotFullBtns[i] = new Rectangle(colX, cardY + 72, 302, 46);
+        }
     }
 
     private int GetTypedAmount()
@@ -278,6 +312,10 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         else if (_activeTab == PageTab.Caravan)
         {
             HandleCaravanTabClick(data, x, y);
+        }
+        else if (_activeTab == PageTab.Estate)
+        {
+            HandleEstateTabClick(data, x, y);
         }
     }
 
@@ -486,8 +524,8 @@ public sealed class MercantileExchangeMenu : IClickableMenu
                 1f,
                 drawShadow: false);
 
-            icon.drawInMenu(b, new Vector2(comp.bounds.X - 4, dy - 2), 0.55f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
-            Utility.drawTextWithShadow(b, title, Game1.smallFont, new Vector2(comp.bounds.X + 54, dy + 16), Game1.textColor);
+            icon.drawInMenu(b, new Vector2(comp.bounds.X - 8, dy - 2), 0.52f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
+            Utility.drawTextWithShadow(b, title, Game1.smallFont, new Vector2(comp.bounds.X + 46, dy + 16), Game1.textColor);
         }
 
         // 2. Main Outer Wood Window
@@ -526,9 +564,13 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         {
             DrawBankTab(b, data);
         }
-        else
+        else if (_activeTab == PageTab.Caravan)
         {
             DrawCaravanTab(b, data);
+        }
+        else
+        {
+            DrawEstateTab(b, data);
         }
 
         base.draw(b);
@@ -1219,6 +1261,171 @@ public sealed class MercantileExchangeMenu : IClickableMenu
                 string clipped = log.Length > 28 ? log[..28] + "..." : log;
                 DrawScaledSmallText(b, clipped, new Vector2(venPanel.X + 16, logY), Color.DimGray, 0.80f);
                 logY += 20;
+            }
+        }
+
+        DrawStatusMessage(b, x0, y0);
+    }
+
+    private void HandleEstateTabClick(EconomySaveData data, int x, int y)
+    {
+        EstateEngine.EnsureEstatesInitialized(data);
+
+        for (int i = 0; i < Math.Min(3, EstateMapBuilder.AllEstates.Length); i++)
+        {
+            var def = EstateMapBuilder.AllEstates[i];
+            var rec = data.Estates[def.LocationName];
+
+            if (rec.Status == EstateOwnershipStatus.Unowned)
+            {
+                if (_estateTopLeftBtns[i].Contains(x, y))
+                {
+                    bool ok = EstateEngine.TryLeaseEstate(data, def.LocationName, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "coin" : "cancel");
+                    return;
+                }
+                if (_estateTopRightBtns[i].Contains(x, y))
+                {
+                    bool ok = EstateEngine.TryBuyEstateWithMortgage(data, def.LocationName, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "purchaseClick" : "cancel");
+                    return;
+                }
+                if (_estateBotFullBtns[i].Contains(x, y))
+                {
+                    bool ok = EstateEngine.TryBuyoutEstateFull(data, def.LocationName, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "achievement" : "cancel");
+                    return;
+                }
+            }
+            else if (rec.Status == EstateOwnershipStatus.Leased)
+            {
+                if (_estateTopLeftBtns[i].Contains(x, y))
+                {
+                    Game1.playSound("wand");
+                    exitThisMenuNoSound();
+                    Game1.warpFarmer(def.LocationName, def.ArrivalX, def.ArrivalY, 0);
+                    return;
+                }
+                if (_estateTopRightBtns[i].Contains(x, y))
+                {
+                    bool ok = EstateEngine.TryBuyEstateWithMortgage(data, def.LocationName, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "purchaseClick" : "cancel");
+                    return;
+                }
+                if (_estateBotLeftBtns[i].Contains(x, y))
+                {
+                    bool ok = EstateEngine.TryBuyoutEstateFull(data, def.LocationName, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "achievement" : "cancel");
+                    return;
+                }
+                if (_estateBotRightBtns[i].Contains(x, y))
+                {
+                    bool ok = EstateEngine.TryTerminateLease(data, def.LocationName, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "trashcan" : "cancel");
+                    return;
+                }
+            }
+            else
+            {
+                if (_estateTopFullBtns[i].Contains(x, y))
+                {
+                    Game1.playSound("wand");
+                    exitThisMenuNoSound();
+                    Game1.warpFarmer(def.LocationName, def.ArrivalX, def.ArrivalY, 0);
+                    return;
+                }
+            }
+        }
+    }
+
+    // ========================================================================
+    // TAB 4: ESTATE LEASING, BUYOUT & BANK MORTGAGE CENTER
+    // ========================================================================
+    private void DrawEstateTab(SpriteBatch b, EconomySaveData data)
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+        int today = BankEngine.GetEffectiveToday(data);
+        EstateEngine.EnsureEstatesInitialized(data);
+
+        DrawScaledSmallText(
+            b,
+            "【商业地产中心】可先按周租赁试水，或30%银行按揭/全款买断（兼容自动浇水与拖拉机）",
+            new Vector2(x0 + 36, y0 + 76),
+            new Color(102, 58, 28),
+            0.90f);
+
+        for (int i = 0; i < Math.Min(3, EstateMapBuilder.AllEstates.Length); i++)
+        {
+            var def = EstateMapBuilder.AllEstates[i];
+            var rec = data.Estates[def.LocationName];
+
+            Rectangle card = new(x0 + 32, y0 + 110 + i * 154, 876, 144);
+            Color cardTint = rec.Status switch
+            {
+                EstateOwnershipStatus.Owned => new Color(234, 246, 228),
+                EstateOwnershipStatus.Leased => new Color(255, 248, 224),
+                _ => Color.White
+            };
+            drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), card.X, card.Y, card.Width, card.Height, cardTint, 1f, false);
+
+            string badgeText = rec.Status switch
+            {
+                EstateOwnershipStatus.Owned => string.IsNullOrEmpty(rec.MortgageLoanId) ? "[永久产权]" : "[永久产权·按揭还款中]",
+                EstateOwnershipStatus.Leased => rec.RentOverdueDays > 0
+                    ? $"[欠租第{rec.RentOverdueDays}/3天·速存租金!]"
+                    : $"[周租中 · 剩{Math.Max(0, rec.NextRentDueTotalDays - today)}天扣租]",
+                _ => "[待租/待售]"
+            };
+            Color badgeColor = rec.Status switch
+            {
+                EstateOwnershipStatus.Owned => new Color(34, 128, 56),
+                EstateOwnershipStatus.Leased => rec.RentOverdueDays > 0 ? Color.Crimson : new Color(172, 92, 22),
+                _ => Color.DimGray
+            };
+
+            Utility.drawTextWithShadow(b, def.DisplayName, Game1.smallFont, new Vector2(card.X + 20, card.Y + 14), Game1.textColor);
+            Vector2 nameSize = Game1.smallFont.MeasureString(def.DisplayName);
+            Utility.drawTextWithShadow(b, badgeText, Game1.smallFont, new Vector2(card.X + 34 + nameSize.X, card.Y + 14), badgeColor);
+
+            DrawScaledSmallText(b, def.Summary, new Vector2(card.X + 20, card.Y + 48), Color.DimGray, 0.90f);
+
+            int downPay = (int)Math.Round(def.BuyoutPrice * 0.30);
+            DrawScaledSmallText(
+                b,
+                $"周租: {def.WeeklyRent:N0}g/周   |   全款: {def.BuyoutPrice:N0}g   |   30%首付按揭: {downPay:N0}g",
+                new Vector2(card.X + 20, card.Y + 84),
+                new Color(118, 58, 28),
+                0.88f);
+
+            if (rec.Status == EstateOwnershipStatus.Unowned)
+            {
+                DrawPillButton(b, _estateTopLeftBtns[i], "签约周租");
+                DrawPillButton(b, _estateTopRightBtns[i], "30%按揭买地");
+                DrawPillButton(b, _estateBotFullBtns[i], $"全款买断 ({def.BuyoutPrice / 10000}万g)");
+            }
+            else if (rec.Status == EstateOwnershipStatus.Leased)
+            {
+                DrawPillButton(b, _estateTopLeftBtns[i], "前往庄园", highlighted: true);
+                DrawPillButton(b, _estateTopRightBtns[i], "按揭买断");
+                DrawPillButton(b, _estateBotLeftBtns[i], "全款买断");
+                DrawPillButton(b, _estateBotRightBtns[i], "退租清场");
+            }
+            else
+            {
+                DrawPillButton(b, _estateTopFullBtns[i], $"传送前往【{def.DisplayName}】", highlighted: true);
+                DrawScaledSmallText(
+                    b,
+                    "永久免租金 · 兼容自动浇水/拖拉机",
+                    new Vector2(_estateBotFullBtns[i].X + 18, _estateBotFullBtns[i].Y + 12),
+                    new Color(38, 122, 58),
+                    0.85f);
             }
         }
 
