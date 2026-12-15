@@ -1,0 +1,931 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+using StardewValley;
+using StardewValley.Menus;
+
+namespace PelicanMercantileExchange;
+
+public sealed class MercantileExchangeMenu : IClickableMenu
+{
+    private enum PageTab
+    {
+        Market = 0,
+        Bank = 1
+    }
+
+    private const int MenuW = 940;
+    private const int MenuH = 636;
+
+    private PageTab _activeTab = PageTab.Market;
+    private MarketSector _selectedSector = MarketSector.ArtisanBrewery;
+
+    private readonly List<(PageTab Tab, ClickableComponent Bounds, Item Icon, string Title)> _topTabs = new();
+    private readonly Dictionary<MarketSector, Item> _sectorIcons = new();
+    private readonly Dictionary<MarketSector, Rectangle> _sectorRowRects = new();
+
+    private Rectangle _colorModeBtn;
+
+    // ---- Bank Tab Controls ----
+    private readonly TextBox _amountBox;
+    private Rectangle _amountBoxRect;
+    private readonly List<(string Label, int Amount, Rectangle Rect)> _presetAmountBtns = new();
+    private Rectangle _depositDemandBtn;
+    private Rectangle _withdrawDemandBtn;
+    private Rectangle _withdrawAllDemandBtn;
+    private readonly Rectangle[] _termPlanBtns = new Rectangle[3];
+    private Rectangle _loan7DayBtn;
+    private Rectangle _loan28DayBtn;
+    private readonly List<(string Id, Rectangle Rect)> _redeemCdBtns = new();
+    private readonly List<(string Id, bool PayAll, Rectangle Rect)> _repayLoanBtns = new();
+
+    private string _statusMessage = "";
+    private bool _statusIsError;
+    private string _hoverText = "";
+
+    internal Rectangle TestGetTabBounds(int idx) => idx >= 0 && idx < _topTabs.Count ? _topTabs[idx].Bounds.bounds : Rectangle.Empty;
+    internal Rectangle TestColorModeBtn => _colorModeBtn;
+    internal Rectangle TestSectorRow(MarketSector sec) => _sectorRowRects.GetValueOrDefault(sec, Rectangle.Empty);
+    internal Rectangle TestPresetBtn(int idx) => idx >= 0 && idx < _presetAmountBtns.Count ? _presetAmountBtns[idx].Rect : Rectangle.Empty;
+    internal Rectangle TestDepositDemandBtn => _depositDemandBtn;
+    internal Rectangle TestWithdrawDemandBtn => _withdrawDemandBtn;
+    internal Rectangle TestWithdrawAllDemandBtn => _withdrawAllDemandBtn;
+    internal Rectangle TestTermPlanBtn(int idx) => idx >= 0 && idx < _termPlanBtns.Length ? _termPlanBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestLoan7DayBtn => _loan7DayBtn;
+    internal Rectangle TestLoan28DayBtn => _loan28DayBtn;
+    internal string TestStatusMessage => _statusMessage;
+
+    public MercantileExchangeMenu(int initialTab = 0)
+        : base(
+            (Game1.uiViewport.Width - MenuW) / 2,
+            Math.Max(64, (Game1.uiViewport.Height - MenuH) / 2 + 16),
+            MenuW,
+            MenuH,
+            showUpperRightCloseButton: true)
+    {
+        _activeTab = initialTab == 1 ? PageTab.Bank : PageTab.Market;
+
+        // Top Wooden Tabs
+        int tabX = xPositionOnScreen + 32;
+        int tabY = yPositionOnScreen - 56;
+        _topTabs.Add((PageTab.Market, new ClickableComponent(new Rectangle(tabX, tabY, 172, 60), "Market"), ItemRegistry.Create("(O)348"), "今日行情"));
+        _topTabs.Add((PageTab.Bank, new ClickableComponent(new Rectangle(tabX + 180, tabY, 172, 60), "Bank"), ItemRegistry.Create("(O)336"), "商业银行"));
+
+        foreach (var sec in MarketEngine.AllSectors)
+        {
+            _sectorIcons[sec] = ItemRegistry.Create(MarketEngine.GetSectorIconItemId(sec));
+        }
+
+        Texture2D tbTex = Game1.content.Load<Texture2D>("LooseSprites\\textBox");
+        _amountBox = new TextBox(tbTex, null, Game1.smallFont, Game1.textColor)
+        {
+            numbersOnly = true,
+            textLimit = 9,
+            Text = "50000",
+            Selected = false
+        };
+
+        BuildLayout();
+    }
+
+    private void BuildLayout()
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+
+        _colorModeBtn = new Rectangle(x0 + width - 194, y0 + 78, 158, 36);
+
+        // Market Tab: 8 sector cards on the left
+        int listX = x0 + 32;
+        int listY = y0 + 168;
+        for (int i = 0; i < MarketEngine.AllSectors.Length; i++)
+        {
+            var sec = MarketEngine.AllSectors[i];
+            _sectorRowRects[sec] = new Rectangle(listX, listY + i * 54, 412, 48);
+        }
+
+        // Bank Tab: Amount input bar & presets
+        int barY = y0 + 78;
+        _amountBox.X = x0 + 136;
+        _amountBox.Y = barY;
+        _amountBox.Width = 196;
+        _amountBox.Height = 48;
+        _amountBoxRect = new Rectangle(_amountBox.X, _amountBox.Y, _amountBox.Width, 44);
+
+        _presetAmountBtns.Clear();
+        (string lbl, int amt)[] presets =
+        {
+            ("1万", 10_000),
+            ("5万", 50_000),
+            ("25万", 250_000),
+            ("100万", 1_000_000),
+            ("全部现金", -1)
+        };
+        int px = _amountBox.X + _amountBox.Width + 14;
+        foreach (var (lbl, amt) in presets)
+        {
+            int bw = amt < 0 ? 108 : 76;
+            _presetAmountBtns.Add((lbl, amt, new Rectangle(px, barY + 2, bw, 40)));
+            px += bw + 8;
+        }
+
+        // Left Bank Column (Savings & Term Deposits)
+        int leftX = x0 + 36;
+        _depositDemandBtn = new Rectangle(leftX + 14, y0 + 226, 126, 42);
+        _withdrawDemandBtn = new Rectangle(leftX + 148, y0 + 226, 126, 42);
+        _withdrawAllDemandBtn = new Rectangle(leftX + 282, y0 + 226, 120, 42);
+
+        for (int i = 0; i < 3; i++)
+        {
+            _termPlanBtns[i] = new Rectangle(leftX + 14 + i * 134, y0 + 314, 126, 52);
+        }
+
+        // Right Bank Column (Credit & Commercial Loans)
+        int rightX = x0 + 484;
+        _loan7DayBtn = new Rectangle(rightX + 14, y0 + 244, 192, 46);
+        _loan28DayBtn = new Rectangle(rightX + 214, y0 + 244, 192, 46);
+    }
+
+    private int GetTypedAmount()
+    {
+        if (int.TryParse(_amountBox.Text, out int val) && val > 0)
+            return val;
+        return 0;
+    }
+
+    private void SetStatus(string msg, bool isError)
+    {
+        _statusMessage = msg;
+        _statusIsError = isError;
+    }
+
+    public override void update(GameTime time)
+    {
+        base.update(time);
+        if (_activeTab == PageTab.Bank)
+            _amountBox.Update();
+    }
+
+    public override bool readyToClose() => !_amountBox.Selected;
+
+    public override void receiveKeyPress(Keys key)
+    {
+        if (_amountBox.Selected)
+        {
+            if (key is Keys.Escape or Keys.Enter)
+            {
+                _amountBox.Selected = false;
+                Game1.playSound("smallSelect");
+            }
+            return;
+        }
+
+        if (Game1.options.doesInputListContain(Game1.options.menuButton, key) && readyToClose())
+        {
+            exitThisMenu();
+            return;
+        }
+
+        base.receiveKeyPress(key);
+    }
+
+    public override void receiveLeftClick(int x, int y, bool playSound = true)
+    {
+        if (upperRightCloseButton != null && upperRightCloseButton.containsPoint(x, y))
+        {
+            _amountBox.Selected = false;
+            exitThisMenu(playSound);
+            return;
+        }
+
+        foreach (var (tab, bounds, _, _) in _topTabs)
+        {
+            if (bounds.containsPoint(x, y))
+            {
+                if (_activeTab != tab)
+                {
+                    _activeTab = tab;
+                    _amountBox.Selected = false;
+                    _statusMessage = "";
+                    Game1.playSound("smallSelect");
+                }
+                return;
+            }
+        }
+
+        var data = ModEntry.SaveData;
+        if (data == null)
+            return;
+
+        if (_activeTab == PageTab.Market)
+        {
+            HandleMarketTabClick(x, y);
+        }
+        else if (_activeTab == PageTab.Bank)
+        {
+            HandleBankTabClick(data, x, y);
+        }
+    }
+
+    private void HandleMarketTabClick(int x, int y)
+    {
+        if (_colorModeBtn.Contains(x, y))
+        {
+            ModEntry.Config.RedUpGreenDown = !ModEntry.Config.RedUpGreenDown;
+            ModEntry.SaveConfig();
+            Game1.playSound("drumkit6");
+            return;
+        }
+
+        foreach (var (sec, rect) in _sectorRowRects)
+        {
+            if (rect.Contains(x, y))
+            {
+                _selectedSector = sec;
+                Game1.playSound("smallSelect");
+                return;
+            }
+        }
+    }
+
+    private void HandleBankTabClick(EconomySaveData data, int x, int y)
+    {
+        if (_amountBoxRect.Contains(x, y))
+        {
+            _amountBox.SelectMe();
+            Game1.playSound("smallSelect");
+            return;
+        }
+        _amountBox.Selected = false;
+
+        foreach (var (_, amt, rect) in _presetAmountBtns)
+        {
+            if (rect.Contains(x, y))
+            {
+                int val = amt < 0 ? Math.Max(0, Game1.player.Money) : amt;
+                _amountBox.Text = val.ToString();
+                Game1.playSound("smallSelect");
+                return;
+            }
+        }
+
+        int inputAmt = GetTypedAmount();
+
+        if (_depositDemandBtn.Contains(x, y))
+        {
+            bool ok = BankEngine.TryDepositDemand(data, inputAmt, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "coin" : "cancel");
+            return;
+        }
+        if (_withdrawDemandBtn.Contains(x, y))
+        {
+            bool ok = BankEngine.TryWithdrawDemand(data, inputAmt, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "coin" : "cancel");
+            return;
+        }
+        if (_withdrawAllDemandBtn.Contains(x, y))
+        {
+            int all = (int)Math.Min(int.MaxValue, data.DemandDepositBalance);
+            bool ok = BankEngine.TryWithdrawDemand(data, all, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "coin" : "cancel");
+            return;
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            if (_termPlanBtns[i].Contains(x, y))
+            {
+                bool ok = BankEngine.TryCreateTermDeposit(data, i, inputAmt, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "purchaseClick" : "cancel");
+                return;
+            }
+        }
+
+        if (_loan7DayBtn.Contains(x, y))
+        {
+            bool ok = BankEngine.TryTakeLoan(data, installment28Day: false, inputAmt, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "coin" : "cancel");
+            return;
+        }
+        if (_loan28DayBtn.Contains(x, y))
+        {
+            bool ok = BankEngine.TryTakeLoan(data, installment28Day: true, inputAmt, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "coin" : "cancel");
+            return;
+        }
+
+        foreach (var (id, rect) in _redeemCdBtns.ToList())
+        {
+            if (rect.Contains(x, y))
+            {
+                bool ok = BankEngine.TryRedeemTermDeposit(data, id, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "coin" : "cancel");
+                return;
+            }
+        }
+
+        foreach (var (id, payAll, rect) in _repayLoanBtns.ToList())
+        {
+            if (rect.Contains(x, y))
+            {
+                int pay = payAll ? int.MaxValue : Math.Max(1, inputAmt);
+                bool ok = BankEngine.TryRepayLoan(data, id, pay, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "coin" : "cancel");
+                return;
+            }
+        }
+    }
+
+    public override void performHoverAction(int x, int y)
+    {
+        base.performHoverAction(x, y);
+        _hoverText = "";
+
+        if (_activeTab == PageTab.Bank)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                if (_termPlanBtns[i].Contains(x, y))
+                {
+                    var p = BankEngine.TermPlans[i];
+                    _hoverText = $"{p.Name}：锁定 {p.Days} 天，到期总利率 +{p.TotalBonusRate * 100f:0.0}%\n单笔上限 {p.MaxSinglePrincipal:N0}g，到期信用分 +{p.CreditReward}\n（提前支取将损失利息并扣 3% 手续费）";
+                    return;
+                }
+            }
+            if (_loan7DayBtn.Contains(x, y))
+            {
+                _hoverText = "7天短期商业周转贷：7天后一次性到期归还本息，支持随时提前还款（按实际天数计息）";
+                return;
+            }
+            if (_loan28DayBtn.Contains(x, y))
+            {
+                _hoverText = "28天四期经营按揭贷：每7天自动从活期/钱包扣还 1/4 本金及当期利息，日息更低";
+                return;
+            }
+        }
+    }
+
+    private Color GetTrendColor(float mult)
+    {
+        if (Math.Abs(mult - 1.0f) < 0.02f)
+            return Game1.textColor;
+
+        bool isUp = mult > 1.0f;
+        bool useRed = ModEntry.Config.RedUpGreenDown ? isUp : !isUp;
+        return useRed ? new Color(196, 38, 42) : new Color(34, 132, 56);
+    }
+
+    public override void draw(SpriteBatch b)
+    {
+        b.Draw(Game1.fadeToBlackRect, Game1.graphics.GraphicsDevice.Viewport.Bounds, Color.Black * 0.6f);
+
+        var data = ModEntry.SaveData;
+        if (data == null)
+            return;
+
+        MarketEngine.EnsureInitialized(data);
+
+        // 1. Draw Top Wooden Tabs
+        foreach (var (tab, comp, icon, title) in _topTabs)
+        {
+            bool active = _activeTab == tab;
+            int dy = comp.bounds.Y + (active ? 6 : 0);
+            drawTextureBox(
+                b,
+                Game1.menuTexture,
+                new Rectangle(0, 256, 60, 60),
+                comp.bounds.X,
+                dy,
+                comp.bounds.Width,
+                comp.bounds.Height,
+                active ? Color.White : new Color(224, 204, 184),
+                1f,
+                drawShadow: false);
+
+            icon.drawInMenu(b, new Vector2(comp.bounds.X - 4, dy - 2), 0.55f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
+            Utility.drawTextWithShadow(b, title, Game1.smallFont, new Vector2(comp.bounds.X + 54, dy + 16), Game1.textColor);
+        }
+
+        // 2. Main Outer Wood Window
+        drawTextureBox(
+            b,
+            Game1.menuTexture,
+            new Rectangle(0, 256, 60, 60),
+            xPositionOnScreen,
+            yPositionOnScreen,
+            width,
+            height,
+            Color.White,
+            1f,
+            drawShadow: true);
+
+        // 3. Top Summary Header Bar (Wallet + Bank Demand + SuperChest Valuation + Credit Tier)
+        var val = SuperChestBridge.ComputeValuation();
+        string summary =
+            $"现金: {Game1.player.Money:N0}g   |   银行活期: {data.DemandDepositBalance:N0}g   |   信用: {BankEngine.GetCreditTierLabel(data.CreditScore)} ({data.CreditScore})"
+            + (val.IsSuperChestConnected ? $"   |   大箱子市值: {val.TodayMarketValue:N0}g" : "");
+
+        Utility.drawTextWithShadow(
+            b,
+            summary,
+            Game1.smallFont,
+            new Vector2(xPositionOnScreen + 36, yPositionOnScreen + 26),
+            new Color(86, 46, 28));
+
+        drawHorizontalPartition(b, yPositionOnScreen + 48, small: true);
+
+        if (_activeTab == PageTab.Market)
+        {
+            DrawMarketTab(b, data, val);
+        }
+        else
+        {
+            DrawBankTab(b, data);
+        }
+
+        base.draw(b);
+
+        if (!string.IsNullOrEmpty(_hoverText))
+        {
+            drawHoverText(b, _hoverText, Game1.smallFont);
+        }
+
+        drawMouse(b);
+    }
+
+    // ========================================================================
+    // TAB 1: MARKET OVERVIEW + 7-DAY PIXEL CHART
+    // ========================================================================
+    private void DrawMarketTab(SpriteBatch b, EconomySaveData data, StockpileValuation val)
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+
+        // Macro News Banner
+        Rectangle newsBox = new(x0 + 32, y0 + 72, width - 238, 84);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 320, 60, 60), newsBox.X, newsBox.Y, newsBox.Width, newsBox.Height, Color.White, 1f, false);
+
+        string daysTag = data.EventDaysRemaining > 0 ? $"（剩余 {data.EventDaysRemaining} 天）" : "";
+        Utility.drawTextWithShadow(
+            b,
+            $"【祖祖财经快讯】{data.ActiveHeadlineTitle}{daysTag}",
+            Game1.smallFont,
+            new Vector2(newsBox.X + 16, newsBox.Y + 12),
+            new Color(148, 42, 32));
+
+        string descWrapped = Game1.parseText(data.ActiveHeadlineDesc, Game1.smallFont, newsBox.Width - 32);
+        string firstLine = descWrapped.Split('\n')[0];
+        Utility.drawTextWithShadow(
+            b,
+            firstLine,
+            Game1.smallFont,
+            new Vector2(newsBox.X + 16, newsBox.Y + 42),
+            Game1.textColor);
+
+        DrawPillButton(b, _colorModeBtn, ModEntry.Config.RedUpGreenDown ? "配色：红涨绿跌" : "配色：绿涨红跌");
+
+        // Left: 8 Sector Rows
+        foreach (var sec in MarketEngine.AllSectors)
+        {
+            Rectangle row = _sectorRowRects[sec];
+            bool selected = _selectedSector == sec;
+            bool hovered = row.Contains(Game1.getOldMouseX(), Game1.getOldMouseY());
+
+            drawTextureBox(
+                b,
+                Game1.menuTexture,
+                new Rectangle(0, 256, 60, 60),
+                row.X,
+                row.Y,
+                row.Width,
+                row.Height,
+                selected ? new Color(255, 236, 198) : (hovered ? new Color(255, 248, 232) : Color.White),
+                1f,
+                drawShadow: false);
+
+            _sectorIcons[sec].drawInMenu(b, new Vector2(row.X - 6, row.Y - 8), 0.52f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
+
+            Utility.drawTextWithShadow(
+                b,
+                MarketEngine.GetSectorName(sec),
+                Game1.smallFont,
+                new Vector2(row.X + 52, row.Y + 11),
+                Game1.textColor);
+
+            float mult = data.SectorMultipliers.GetValueOrDefault(sec, 1.0f);
+            int deltaPct = (int)Math.Round((mult - 1.0f) * 100f);
+            string sign = deltaPct > 0 ? "+" : "";
+            string pctText = $"{mult * 100f:0}% ({sign}{deltaPct}%)";
+            Utility.drawTextWithShadow(
+                b,
+                pctText,
+                Game1.smallFont,
+                new Vector2(row.X + 184, row.Y + 11),
+                GetTrendColor(mult));
+
+            int forecast = data.NextDayForecastTrend.GetValueOrDefault(sec, 0);
+            string fcStr = forecast > 0 ? "明日涨" : (forecast < 0 ? "明日跌" : "明日稳");
+            Color fcColor = forecast == 0 ? Color.DimGray : GetTrendColor(forecast > 0 ? 1.2f : 0.8f);
+            Utility.drawTextWithShadow(
+                b,
+                fcStr,
+                Game1.smallFont,
+                new Vector2(row.Right - 82, row.Y + 11),
+                fcColor);
+        }
+
+        // Right: Selected Sector 7-Day Pixel Trend Chart + Stockpile & Saturation Monitor
+        Rectangle rightPanel = new(x0 + 458, y0 + 168, 450, 432);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), rightPanel.X, rightPanel.Y, rightPanel.Width, rightPanel.Height, Color.White, 1f, false);
+
+        float curMult = data.SectorMultipliers.GetValueOrDefault(_selectedSector, 1.0f);
+        Utility.drawTextWithShadow(
+            b,
+            $"【{MarketEngine.GetSectorName(_selectedSector)}】近 7 日价格指数走势（当前 {curMult * 100f:0}%）",
+            Game1.smallFont,
+            new Vector2(rightPanel.X + 20, rightPanel.Y + 18),
+            Game1.textColor);
+
+        // Pixel Line Chart Box
+        Rectangle chartRect = new(rightPanel.X + 24, rightPanel.Y + 54, rightPanel.Width - 48, 172);
+        b.Draw(Game1.staminaRect, chartRect, new Color(246, 232, 204));
+        DrawBorder(b, chartRect, 2, new Color(168, 126, 86));
+
+        // Baseline 100%, 150% horizontal guide lines
+        float minChartM = 0.45f, maxChartM = 2.05f;
+        int MapY(float m)
+        {
+            float t = Math.Clamp((m - minChartM) / (maxChartM - minChartM), 0f, 1f);
+            return chartRect.Bottom - 20 - (int)(t * (chartRect.Height - 40));
+        }
+
+        int y100 = MapY(1.0f);
+        int y150 = MapY(1.5f);
+        b.Draw(Game1.staminaRect, new Rectangle(chartRect.X + 64, y100, chartRect.Width - 72, 2), new Color(162, 134, 108) * 0.6f);
+        b.Draw(Game1.staminaRect, new Rectangle(chartRect.X + 64, y150, chartRect.Width - 72, 1), new Color(186, 156, 126) * 0.45f);
+        DrawScaledSmallText(b, "150%", new Vector2(chartRect.X + 8, y150 - 11), Color.Gray, 0.78f);
+        DrawScaledSmallText(b, "100%", new Vector2(chartRect.X + 8, y100 - 11), Color.DimGray, 0.78f);
+
+        var hist = data.SectorHistory.GetValueOrDefault(_selectedSector) ?? new List<float> { 1.0f };
+        int count = hist.Count;
+        if (count > 0)
+        {
+            Vector2[] pts = new Vector2[count];
+            const int leftPad = 78;
+            const int rightPad = 42;
+            int usableW = chartRect.Width - leftPad - rightPad;
+            for (int i = 0; i < count; i++)
+            {
+                float px = chartRect.X + leftPad + (count == 1 ? usableW / 2f : i * (usableW / (float)(count - 1)));
+                float py = MapY(hist[i]);
+                pts[i] = new Vector2(px, py);
+            }
+
+            for (int i = 0; i < count - 1; i++)
+            {
+                Color segCol = GetTrendColor(hist[i + 1]);
+                DrawPixelLine(b, pts[i], pts[i + 1], segCol, 3);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                Color nodeCol = GetTrendColor(hist[i]);
+                b.Draw(Game1.staminaRect, new Rectangle((int)pts[i].X - 4, (int)pts[i].Y - 4, 8, 8), nodeCol);
+                if (i == count - 1 || i == 0 || (count >= 5 && i == count / 2))
+                {
+                    string lbl = $"{hist[i] * 100f:0}%";
+                    Vector2 sz = Game1.smallFont.MeasureString(lbl) * 0.78f;
+                    float lx = Math.Clamp(pts[i].X - sz.X / 2f, chartRect.X + leftPad - 8, chartRect.Right - sz.X - 6);
+                    float ly = (pts[i].Y > chartRect.Y + 26) ? pts[i].Y - 22 : pts[i].Y + 8;
+                    DrawScaledSmallText(b, lbl, new Vector2(lx, ly), nodeCol, 0.78f);
+                }
+            }
+        }
+
+        // Dumping Saturation & SuperSharedChest Stockpile Info below Chart
+        int infoY = chartRect.Bottom + 16;
+        Utility.drawTextWithShadow(
+            b,
+            "【单品倾销监测】（大额抛售触发次日压价，停售回暖）",
+            Game1.smallFont,
+            new Vector2(rightPanel.X + 20, infoY),
+            new Color(112, 62, 38));
+
+        var topSat = data.ItemSaturation
+            .OrderByDescending(kv => kv.Value)
+            .Take(2)
+            .ToList();
+
+        if (topSat.Count == 0)
+        {
+            Utility.drawTextWithShadow(
+                b,
+                "· 当前无任何单品积压降价，市场消化良好。",
+                Game1.smallFont,
+                new Vector2(rightPanel.X + 24, infoY + 30),
+                new Color(44, 128, 62));
+        }
+        else
+        {
+            int sy = infoY + 28;
+            foreach (var (qid, pen) in topSat)
+            {
+                string itemName = ItemRegistry.GetData(qid)?.DisplayName ?? qid;
+                Utility.drawTextWithShadow(
+                    b,
+                    $"· {itemName}：库存积压折价 -{pen * 100f:0}%（每日自然恢复 +11%）",
+                    Game1.smallFont,
+                    new Vector2(rightPanel.X + 24, sy),
+                    new Color(188, 52, 42));
+                sy += 26;
+            }
+        }
+
+        // SuperChest Bridge Card
+        int boxY = rightPanel.Bottom - 98;
+        b.Draw(Game1.staminaRect, new Rectangle(rightPanel.X + 20, boxY, rightPanel.Width - 40, 76), new Color(248, 238, 218));
+        DrawBorder(b, new Rectangle(rightPanel.X + 20, boxY, rightPanel.Width - 40, 76), 2, new Color(184, 144, 102));
+
+        if (val.IsSuperChestConnected)
+        {
+            long diff = val.TodayMarketValue - val.BaseTotalValue;
+            string diffStr = diff >= 0 ? $"+{diff:N0}g" : $"{diff:N0}g";
+            Color diffCol = GetTrendColor(diff >= 0 ? 1.15f : 0.85f);
+
+            Utility.drawTextWithShadow(
+                b,
+                $"大箱子 {val.TotalStacks} 组 | 估值 {val.TodayMarketValue:N0}g ({diffStr})",
+                Game1.smallFont,
+                new Vector2(rightPanel.X + 32, boxY + 10),
+                diffCol);
+
+            Utility.drawTextWithShadow(
+                b,
+                val.TopBullItemSummary,
+                Game1.smallFont,
+                new Vector2(rightPanel.X + 32, boxY + 40),
+                Game1.textColor);
+        }
+        else
+        {
+            Utility.drawTextWithShadow(
+                b,
+                "提示：可配合《全局超级大箱子》囤积产品，待行情冲高时集中抛售！",
+                Game1.smallFont,
+                new Vector2(rightPanel.X + 32, boxY + 22),
+                Game1.textColor);
+        }
+    }
+
+    // ========================================================================
+    // TAB 2: PELICAN TOWN COMMERCIAL BANK
+    // ========================================================================
+    private void DrawBankTab(SpriteBatch b, EconomySaveData data)
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+
+        _redeemCdBtns.Clear();
+        _repayLoanBtns.Clear();
+
+        // Top Amount Input Toolbar
+        Utility.drawTextWithShadow(b, "操作金额:", Game1.smallFont, new Vector2(x0 + 36, y0 + 88), Game1.textColor);
+        _amountBox.Draw(b, drawShadow: false);
+        foreach (var (lbl, _, rect) in _presetAmountBtns)
+        {
+            DrawPillButton(b, rect, lbl);
+        }
+
+        // Left Panel: Demand Savings & Term Deposits
+        Rectangle leftPanel = new(x0 + 32, y0 + 136, 434, 444);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), leftPanel.X, leftPanel.Y, leftPanel.Width, leftPanel.Height, Color.White, 1f, false);
+
+        Utility.drawTextWithShadow(
+            b,
+            $"【活期储蓄】余额：{data.DemandDepositBalance:N0}g",
+            Game1.smallFont,
+            new Vector2(leftPanel.X + 18, leftPanel.Y + 18),
+            new Color(38, 98, 56));
+
+        Utility.drawTextWithShadow(
+            b,
+            $"日息 0.12%（前50万计息） | 累计获息：{data.TotalInterestEarned:N0}g",
+            Game1.smallFont,
+            new Vector2(leftPanel.X + 18, leftPanel.Y + 48),
+            Color.DimGray);
+
+        DrawPillButton(b, _depositDemandBtn, "存入活期");
+        DrawPillButton(b, _withdrawDemandBtn, "取出金额");
+        DrawPillButton(b, _withdrawAllDemandBtn, "全部取出");
+
+        Utility.drawTextWithShadow(
+            b,
+            $"【办理定期存单】({data.TermDeposits.Count}/{BankEngine.MaxActiveTermDeposits} 笔 · 到期涨信用)",
+            Game1.smallFont,
+            new Vector2(leftPanel.X + 18, y0 + 280),
+            Game1.textColor);
+
+        for (int i = 0; i < 3; i++)
+        {
+            var p = BankEngine.TermPlans[i];
+            DrawPillButton(b, _termPlanBtns[i], $"{p.Days}天 +{p.TotalBonusRate * 100f:0.0}%");
+        }
+
+        int cdY = y0 + 378;
+        int today = BankEngine.GetEffectiveToday(data);
+        if (data.TermDeposits.Count == 0)
+        {
+            Utility.drawTextWithShadow(b, "暂无持有中的定期存单。", Game1.smallFont, new Vector2(leftPanel.X + 20, cdY + 12), Color.Gray);
+        }
+        else
+        {
+            foreach (var cd in data.TermDeposits)
+            {
+                int remDays = Math.Max(0, cd.MaturityTotalDays - today);
+                int expInt = (int)Math.Round(cd.Principal * cd.TotalBonusRate);
+                Rectangle row = new(leftPanel.X + 16, cdY, leftPanel.Width - 32, 44);
+                b.Draw(Game1.staminaRect, row, new Color(248, 238, 216));
+                DrawBorder(b, row, 1, new Color(188, 150, 110));
+
+                string shortPlan = cd.TermDays switch
+                {
+                    7 => "7天短存",
+                    14 => "14天双周",
+                    _ => "28天月存"
+                };
+                string txt = $"{shortPlan} {cd.Principal:N0}g (+{expInt:N0}) {(remDays == 0 ? "到期" : $"剩{remDays}天")}";
+                Utility.drawTextWithShadow(b, txt, Game1.smallFont, new Vector2(row.X + 8, row.Y + 9), Game1.textColor);
+
+                Rectangle rBtn = new(row.Right - 82, row.Y + 5, 76, 34);
+                DrawPillButton(b, rBtn, remDays == 0 ? "兑付" : "赎回");
+                _redeemCdBtns.Add((cd.Id, rBtn));
+                cdY += 48;
+            }
+        }
+
+        // Right Panel: Credit Rating & Commercial Loans
+        Rectangle rightPanel = new(x0 + 476, y0 + 136, 432, 444);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), rightPanel.X, rightPanel.Y, rightPanel.Width, rightPanel.Height, Color.White, 1f, false);
+
+        int maxLine = BankEngine.GetMaxCreditLine(data);
+        int availLoan = BankEngine.GetAvailableCreditToBorrow(data);
+        float rateMult = BankEngine.GetLoanRateMultiplier(data.CreditScore);
+
+        Utility.drawTextWithShadow(
+            b,
+            $"【授信中心】{BankEngine.GetCreditTierLabel(data.CreditScore)}（{data.CreditScore}分）",
+            Game1.smallFont,
+            new Vector2(rightPanel.X + 18, rightPanel.Y + 18),
+            data.CreditScore >= 600 ? new Color(42, 86, 148) : new Color(186, 42, 38));
+
+        Utility.drawTextWithShadow(
+            b,
+            $"总额度 {maxLine:N0}g | 可借 {availLoan:N0}g | 利率系数 {rateMult * 100f:0}%",
+            Game1.smallFont,
+            new Vector2(rightPanel.X + 18, rightPanel.Y + 48),
+            Color.DimGray);
+
+        Utility.drawTextWithShadow(
+            b,
+            "申请贷款（逾期双倍罚息并强扣资产）：",
+            Game1.smallFont,
+            new Vector2(rightPanel.X + 18, rightPanel.Y + 78),
+            Game1.textColor);
+
+        DrawPillButton(b, _loan7DayBtn, $"7天周转贷 ({0.75f * rateMult:0.00}%/日)");
+        DrawPillButton(b, _loan28DayBtn, $"28天分期贷 ({0.40f * rateMult:0.00}%/日)");
+
+        int lnY = y0 + 302;
+        if (data.ActiveLoans.Count == 0)
+        {
+            Utility.drawTextWithShadow(b, "当前名下无未结清贷款，信用记录良好。", Game1.smallFont, new Vector2(rightPanel.X + 20, lnY + 8), new Color(46, 128, 64));
+            lnY += 44;
+        }
+        else
+        {
+            foreach (var ln in data.ActiveLoans)
+            {
+                Rectangle card = new(rightPanel.X + 16, lnY, rightPanel.Width - 32, 74);
+                b.Draw(Game1.staminaRect, card, ln.OverdueDays > 0 ? new Color(255, 224, 222) : new Color(246, 236, 214));
+                DrawBorder(b, card, 1, ln.OverdueDays > 0 ? Color.Crimson : new Color(184, 146, 106));
+
+                int totalOwed = ln.RemainingPrincipal + ln.AccruedInterest;
+                int dueIn = ln.NextDueTotalDays - today;
+                string dueTag = ln.OverdueDays > 0
+                    ? $"逾期{ln.OverdueDays}天·双倍罚息!"
+                    : $"下次扣款:{Math.Max(0, dueIn)}天后";
+
+                string shortLoan = ln.IsInstallmentLoan ? "28天分期贷" : "7天周转贷";
+                Utility.drawTextWithShadow(
+                    b,
+                    $"{shortLoan} 欠 {totalOwed:N0}g (息{ln.AccruedInterest:N0}g)",
+                    Game1.smallFont,
+                    new Vector2(card.X + 8, card.Y + 6),
+                    ln.OverdueDays > 0 ? Color.DarkRed : Game1.textColor);
+
+                Utility.drawTextWithShadow(
+                    b,
+                    dueTag,
+                    Game1.smallFont,
+                    new Vector2(card.X + 8, card.Y + 38),
+                    ln.OverdueDays > 0 ? Color.Crimson : Color.DimGray);
+
+                Rectangle payPartBtn = new(card.Right - 156, card.Y + 34, 72, 34);
+                Rectangle payAllBtn = new(card.Right - 78, card.Y + 34, 72, 34);
+                DrawPillButton(b, payPartBtn, "还款");
+                DrawPillButton(b, payAllBtn, "结清");
+                _repayLoanBtns.Add((ln.Id, false, payPartBtn));
+                _repayLoanBtns.Add((ln.Id, true, payAllBtn));
+
+                lnY += 80;
+            }
+        }
+
+        // Recent Bank Activity Logs at bottom of right panel
+        int logStartY = Math.Max(lnY + 4, y0 + 472);
+        if (logStartY < rightPanel.Bottom - 36)
+        {
+            Utility.drawTextWithShadow(b, "最近账务流水：", Game1.smallFont, new Vector2(rightPanel.X + 18, logStartY), new Color(108, 68, 42));
+            int ly = logStartY + 26;
+            foreach (string log in data.RecentBankLogs.Take(3))
+            {
+                if (ly > rightPanel.Bottom - 26) break;
+                string clipped = log.Length > 23 ? log[..23] + "..." : log;
+                Utility.drawTextWithShadow(b, clipped, Game1.smallFont, new Vector2(rightPanel.X + 18, ly), Color.DimGray);
+                ly += 24;
+            }
+        }
+
+        // Bottom Status Toast Feedback
+        if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            Utility.drawTextWithShadow(
+                b,
+                _statusMessage,
+                Game1.smallFont,
+                new Vector2(x0 + 38, y0 + height - 46),
+                _statusIsError ? new Color(196, 38, 38) : new Color(36, 128, 56));
+        }
+    }
+
+    private static void DrawPillButton(SpriteBatch b, Rectangle rect, string text)
+    {
+        bool hov = rect.Contains(Game1.getOldMouseX(), Game1.getOldMouseY());
+        drawTextureBox(
+            b,
+            Game1.menuTexture,
+            new Rectangle(0, 256, 60, 60),
+            rect.X,
+            rect.Y,
+            rect.Width,
+            rect.Height,
+            hov ? new Color(255, 236, 196) : Color.White,
+            1f,
+            drawShadow: false);
+
+        Vector2 sz = Game1.smallFont.MeasureString(text);
+        Utility.drawTextWithShadow(
+            b,
+            text,
+            Game1.smallFont,
+            new Vector2(rect.Center.X - sz.X / 2f, rect.Center.Y - sz.Y / 2f + 2),
+            Game1.textColor);
+    }
+
+    private static void DrawBorder(SpriteBatch b, Rectangle r, int thickness, Color c)
+    {
+        b.Draw(Game1.staminaRect, new Rectangle(r.X, r.Y, r.Width, thickness), c);
+        b.Draw(Game1.staminaRect, new Rectangle(r.X, r.Bottom - thickness, r.Width, thickness), c);
+        b.Draw(Game1.staminaRect, new Rectangle(r.X, r.Y, thickness, r.Height), c);
+        b.Draw(Game1.staminaRect, new Rectangle(r.Right - thickness, r.Y, thickness, r.Height), c);
+    }
+
+    private static void DrawScaledSmallText(SpriteBatch b, string text, Vector2 pos, Color color, float scale)
+    {
+        b.DrawString(Game1.smallFont, text, pos + new Vector2(1f, 1f), Color.Black * 0.22f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.89f);
+        b.DrawString(Game1.smallFont, text, pos, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0.90f);
+    }
+
+    private static void DrawPixelLine(SpriteBatch b, Vector2 p1, Vector2 p2, Color color, int thickness)
+    {
+        Vector2 edge = p2 - p1;
+        float angle = (float)Math.Atan2(edge.Y, edge.X);
+        b.Draw(
+            Game1.staminaRect,
+            new Rectangle((int)p1.X, (int)p1.Y, (int)edge.Length(), thickness),
+            null,
+            color,
+            angle,
+            new Vector2(0f, 0.5f),
+            SpriteEffects.None,
+            0.9f);
+    }
+}

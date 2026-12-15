@@ -1,0 +1,23 @@
+# Build & IDE artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+*.pdb
+
+# Mod runtime & packaging files
+*.zip
+*.old*
+config.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Credentials & secrets (never commit tokens)
+.env*
+*token*
+*secret*
+.git-credentials

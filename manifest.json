@@ -1,0 +1,21 @@
+{
+  "$schema": "https://smapi.io/schemas/manifest.json",
+  "Name": "星露谷商会与动态经济 (Pelican Mercantile Exchange)",
+  "Author": "Antigravity",
+  "Version": "1.0.0",
+  "Description": "深度经济博弈拓展（第一阶段）：涵盖八大商品板块动态供需行情、7日价格折线走势、倾销饱和机制、祖祖财经电视频道、鹈鹕镇商业银行（活期/定期存单/信用评级/贷款与逾期催收），并原生联动全局超级大箱子与UIInfoSuite2。",
+  "UniqueID": "Antigravity.PelicanMercantileExchange",
+  "EntryDll": "PelicanMercantileExchange.dll",
+  "MinimumApiVersion": "4.0.0",
+  "MinimumGameVersion": "1.6.0",
+  "Dependencies": [
+    {
+      "UniqueID": "spacechase0.GenericModConfigMenu",
+      "IsRequired": false
+    },
+    {
+      "UniqueID": "Antigravity.SuperSharedChest",
+      "IsRequired": false
+    }
+  ]
+}
