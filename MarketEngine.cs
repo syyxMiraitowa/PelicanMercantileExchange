@@ -325,7 +325,8 @@ public static class MarketEngine
 
         float sectorMult = data.SectorMultipliers.GetValueOrDefault(sector, 1.0f);
         float satPenalty = data.ItemSaturation.GetValueOrDefault(obj.QualifiedItemId, 0f);
-        float combined = sectorMult * (1.0f - satPenalty);
+        float portBonus = data.CompletedPhilanthropyIds.Contains("TRADE_PORT") ? 1.06f : 1.0f;
+        float combined = sectorMult * (1.0f - satPenalty) * portBonus;
         return Math.Clamp(combined, MinPriceMultiplier, MaxPriceMultiplier);
     }
 

@@ -13,7 +13,9 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         Market = 0,
         Bank = 1,
         Caravan = 2,
-        Estate = 3
+        Estate = 3,
+        Stocks = 4,
+        BlackMarket = 5
     }
 
     private const int MenuW = 940;
@@ -23,11 +25,13 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     private MarketSector _selectedSector = MarketSector.ArtisanBrewery;
     private MarketSector _futuresSector = MarketSector.ArtisanBrewery;
     private int _selectedFuturesMarginIdx = 1;
+    private int _selectedStockIdx;
 
     private readonly List<(PageTab Tab, ClickableComponent Bounds, Item Icon, string Title)> _topTabs = new();
     private readonly Dictionary<MarketSector, Item> _sectorIcons = new();
     private readonly Dictionary<MarketSector, Rectangle> _sectorRowRects = new();
     private readonly Dictionary<string, Item> _orderItemIcons = new();
+    private readonly Item[] _stockIcons = new Item[5];
 
     private Rectangle _colorModeBtn;
 
@@ -64,6 +68,19 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     private readonly Rectangle[] _estateMidBtns = new Rectangle[3];
     private readonly Rectangle[] _estateBuyBtns = new Rectangle[3];
 
+    // ---- Phase 5: Stock Exchange, Royal Black Market, Weather/Bodyguard & Philanthropy ----
+    private readonly Rectangle[] _stockRowRects = new Rectangle[5];
+    private readonly Rectangle[] _stockBuyBtns = new Rectangle[3];
+    private readonly Rectangle[] _stockSellBtns = new Rectangle[3];
+
+    private Rectangle _auctionVipBtn;
+    private readonly Rectangle[] _auctionBidBtns = new Rectangle[2];
+    private readonly Rectangle[] _auctionBuyoutBtns = new Rectangle[2];
+    private readonly Rectangle[] _weatherBtns = new Rectangle[3];
+    private Rectangle _bodyguardBtn;
+    private readonly Rectangle[] _philanthropyBtns = new Rectangle[3];
+    private Rectangle _charityGalaBtn;
+
     private string _statusMessage = "";
     private bool _statusIsError;
     private string _hoverText = "";
@@ -98,6 +115,16 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         idx >= 0 && idx < 3 ? (curTier >= 2 ? _estateTopRightBtns[idx] : _estateBotLeftBtns[idx]) : Rectangle.Empty;
     internal Rectangle TestEstateSeedBtn(int idx) => idx >= 0 && idx < 3 ? _estateSeedBtns[idx] : Rectangle.Empty;
     internal Rectangle TestEstateArtisanBtn(int idx) => idx >= 0 && idx < 3 ? _estateMidBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestStockRowBtn(int idx) => idx >= 0 && idx < 5 ? _stockRowRects[idx] : Rectangle.Empty;
+    internal Rectangle TestStockBuyBtn(int idx) => idx >= 0 && idx < 3 ? _stockBuyBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestStockSellBtn(int idx) => idx >= 0 && idx < 3 ? _stockSellBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestAuctionVipBtn => _auctionVipBtn;
+    internal Rectangle TestAuctionBidBtn(int idx) => idx >= 0 && idx < 2 ? _auctionBidBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestAuctionBuyoutBtn(int idx) => idx >= 0 && idx < 2 ? _auctionBuyoutBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestWeatherBtn(int idx) => idx >= 0 && idx < 3 ? _weatherBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestBodyguardBtn => _bodyguardBtn;
+    internal Rectangle TestPhilanthropyBtn(int idx) => idx >= 0 && idx < 3 ? _philanthropyBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestCharityGalaBtn => _charityGalaBtn;
     internal string TestStatusMessage => _statusMessage;
 
     public MercantileExchangeMenu(int initialTab = 0)
@@ -113,20 +140,29 @@ public sealed class MercantileExchangeMenu : IClickableMenu
             1 => PageTab.Bank,
             2 => PageTab.Caravan,
             3 => PageTab.Estate,
+            4 => PageTab.Stocks,
+            5 => PageTab.BlackMarket,
             _ => PageTab.Market
         };
 
-        // Top Wooden Tabs (158px wide, 6px gap so Phases 1~5 all fit cleanly along the top edge)
-        int tabX = xPositionOnScreen + 28;
+        // Top Wooden Tabs (6 tabs x 142px + 4px gap = 872px, cleanly clearing upperRightCloseButton)
+        int tabX = xPositionOnScreen + 16;
         int tabY = yPositionOnScreen - 56;
-        _topTabs.Add((PageTab.Market, new ClickableComponent(new Rectangle(tabX, tabY, 158, 60), "Market"), ItemRegistry.Create("(O)348"), "今日行情"));
-        _topTabs.Add((PageTab.Bank, new ClickableComponent(new Rectangle(tabX + 164, tabY, 158, 60), "Bank"), ItemRegistry.Create("(O)336"), "商业银行"));
-        _topTabs.Add((PageTab.Caravan, new ClickableComponent(new Rectangle(tabX + 328, tabY, 158, 60), "Caravan"), ItemRegistry.Create("(O)373"), "商队风投"));
-        _topTabs.Add((PageTab.Estate, new ClickableComponent(new Rectangle(tabX + 492, tabY, 158, 60), "Estate"), ItemRegistry.Create("(O)709"), "地产中心"));
+        _topTabs.Add((PageTab.Market,      new ClickableComponent(new Rectangle(tabX,           tabY, 142, 60), "Market"),      ItemRegistry.Create("(O)348"), "今日行情"));
+        _topTabs.Add((PageTab.Bank,        new ClickableComponent(new Rectangle(tabX + 146,     tabY, 142, 60), "Bank"),        ItemRegistry.Create("(O)336"), "商业银行"));
+        _topTabs.Add((PageTab.Caravan,     new ClickableComponent(new Rectangle(tabX + 146 * 2, tabY, 142, 60), "Caravan"),     ItemRegistry.Create("(O)373"), "商队风投"));
+        _topTabs.Add((PageTab.Estate,      new ClickableComponent(new Rectangle(tabX + 146 * 3, tabY, 142, 60), "Estate"),      ItemRegistry.Create("(O)709"), "地产管家"));
+        _topTabs.Add((PageTab.Stocks,      new ClickableComponent(new Rectangle(tabX + 146 * 4, tabY, 142, 60), "Stocks"),      ItemRegistry.Create("(O)337"), "证券股市"));
+        _topTabs.Add((PageTab.BlackMarket, new ClickableComponent(new Rectangle(tabX + 146 * 5, tabY, 142, 60), "BlackMarket"), ItemRegistry.Create("(O)74"),  "黑市公益"));
 
         foreach (var sec in MarketEngine.AllSectors)
         {
             _sectorIcons[sec] = ItemRegistry.Create(MarketEngine.GetSectorIconItemId(sec));
+        }
+
+        for (int i = 0; i < EndgameEngine.AllStocks.Length; i++)
+        {
+            _stockIcons[i] = ItemRegistry.Create(EndgameEngine.AllStocks[i].IconItemId);
         }
 
         Texture2D tbTex = Game1.content.Load<Texture2D>("LooseSprites\\textBox");
@@ -243,6 +279,44 @@ public sealed class MercantileExchangeMenu : IClickableMenu
             _estateMidBtns[i] = new Rectangle(cardX + 272, cardY + 78, 134, 44);
             _estateBuyBtns[i] = new Rectangle(cardX + 414, cardY + 78, 130, 44);
         }
+
+        // Stocks Tab Controls (Tab 5)
+        for (int i = 0; i < 5; i++)
+        {
+            _stockRowRects[i] = new Rectangle(x0 + 32, y0 + 114 + i * 90, 428, 82);
+        }
+        int sRightX = x0 + 474;
+        int sRightY = y0 + 114;
+        for (int i = 0; i < 3; i++)
+        {
+            _stockBuyBtns[i] = new Rectangle(sRightX + 16 + i * 136, sRightY + 204, 128, 44);
+            _stockSellBtns[i] = new Rectangle(sRightX + 16 + i * 136, sRightY + 256, 128, 44);
+        }
+
+        // Black Market & Philanthropy Tab Controls (Tab 6)
+        int bLeftX = x0 + 32;
+        int bTopY = y0 + 108;
+        _auctionVipBtn = new Rectangle(bLeftX + 20, bTopY + 72, 384, 48);
+        for (int i = 0; i < 2; i++)
+        {
+            int lotY = bTopY + 48 + i * 168;
+            _auctionBidBtns[i] = new Rectangle(bLeftX + 26, lotY + 102, 180, 42);
+            _auctionBuyoutBtns[i] = new Rectangle(bLeftX + 218, lotY + 102, 180, 42);
+        }
+
+        int bRightX = x0 + 470;
+        for (int i = 0; i < 3; i++)
+        {
+            _weatherBtns[i] = new Rectangle(bRightX + 14 + i * 140, bTopY + 44, 132, 44);
+        }
+        _bodyguardBtn = new Rectangle(bRightX + 14, bTopY + 98, 410, 48);
+
+        int pBaseY = y0 + 280;
+        for (int i = 0; i < 3; i++)
+        {
+            _philanthropyBtns[i] = new Rectangle(bRightX + 294, pBaseY + 22 + i * 68, 130, 44);
+        }
+        _charityGalaBtn = new Rectangle(bRightX + 14, pBaseY + 226, 410, 48);
     }
 
     private int GetTypedAmount()
@@ -331,6 +405,14 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         else if (_activeTab == PageTab.Estate)
         {
             HandleEstateTabClick(data, x, y);
+        }
+        else if (_activeTab == PageTab.Stocks)
+        {
+            HandleStockTabClick(data, x, y);
+        }
+        else if (_activeTab == PageTab.BlackMarket)
+        {
+            HandleBlackMarketTabClick(data, x, y);
         }
     }
 
@@ -539,8 +621,8 @@ public sealed class MercantileExchangeMenu : IClickableMenu
                 1f,
                 drawShadow: false);
 
-            icon.drawInMenu(b, new Vector2(comp.bounds.X - 8, dy - 2), 0.52f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
-            Utility.drawTextWithShadow(b, title, Game1.smallFont, new Vector2(comp.bounds.X + 46, dy + 16), Game1.textColor);
+            icon.drawInMenu(b, new Vector2(comp.bounds.X - 10, dy - 2), 0.48f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
+            DrawScaledSmallText(b, title, new Vector2(comp.bounds.X + 42, dy + 17), Game1.textColor, 0.90f);
         }
 
         // 2. Main Outer Wood Window
@@ -583,9 +665,17 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         {
             DrawCaravanTab(b, data);
         }
-        else
+        else if (_activeTab == PageTab.Estate)
         {
             DrawEstateTab(b, data);
+        }
+        else if (_activeTab == PageTab.Stocks)
+        {
+            DrawStockTab(b, data);
+        }
+        else
+        {
+            DrawBlackMarketTab(b, data);
         }
 
         base.draw(b);
@@ -854,7 +944,7 @@ public sealed class MercantileExchangeMenu : IClickableMenu
 
         Utility.drawTextWithShadow(
             b,
-            $"日息 0.12%（前50万计息） | 累计获息：{data.TotalInterestEarned:N0}g",
+            $"日息 0.12%（前{BankEngine.GetDemandInterestCap(data) / 10000}万计息） | 累计获息：{data.TotalInterestEarned:N0}g",
             Game1.smallFont,
             new Vector2(leftPanel.X + 18, leftPanel.Y + 48),
             Color.DimGray);
@@ -1505,6 +1595,366 @@ public sealed class MercantileExchangeMenu : IClickableMenu
                     DrawPillButton(b, _estateBotRightBtns[i], string.IsNullOrEmpty(rec.MortgageLoanId) ? "永久产权" : "按揭还款中");
             }
         }
+
+        DrawStatusMessage(b, x0, y0);
+    }
+
+    // ========================================================================
+    // TAB 5: PELICAN STOCK EXCHANGE
+    // ========================================================================
+    private void HandleStockTabClick(EconomySaveData data, int x, int y)
+    {
+        EndgameEngine.EnsureInitialized(data);
+
+        for (int i = 0; i < 5; i++)
+        {
+            if (_stockRowRects[i].Contains(x, y))
+            {
+                _selectedStockIdx = i;
+                Game1.playSound("smallSelect");
+                return;
+            }
+        }
+
+        string ticker = EndgameEngine.AllStocks[Math.Clamp(_selectedStockIdx, 0, 4)].Ticker;
+        int[] buyQtys = { 10, 50, 200 };
+        for (int i = 0; i < 3; i++)
+        {
+            if (_stockBuyBtns[i].Contains(x, y))
+            {
+                bool ok = EndgameEngine.TryBuyStock(data, ticker, buyQtys[i], out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "coin" : "cancel");
+                return;
+            }
+        }
+
+        int owned = data.StockSharesOwned.GetValueOrDefault(ticker, 0);
+        int[] sellQtys = { 10, 50, Math.Max(1, owned) };
+        for (int i = 0; i < 3; i++)
+        {
+            if (_stockSellBtns[i].Contains(x, y))
+            {
+                bool ok = EndgameEngine.TrySellStock(data, ticker, sellQtys[i], out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "coin" : "cancel");
+                return;
+            }
+        }
+    }
+
+    private void DrawStockTab(SpriteBatch b, EconomySaveData data)
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+        EndgameEngine.EnsureInitialized(data);
+
+        DrawScaledSmallText(
+            b,
+            "【鹈鹕镇五强证券交易所】股价与所属商品板块景气联动；每周发息，重仓(>=100股)有黑天鹅风险",
+            new Vector2(x0 + 36, y0 + 72),
+            new Color(102, 58, 28),
+            0.86f);
+
+        for (int i = 0; i < EndgameEngine.AllStocks.Length; i++)
+        {
+            var s = EndgameEngine.AllStocks[i];
+            Rectangle r = _stockRowRects[i];
+            bool selected = i == _selectedStockIdx;
+            Color tint = selected ? new Color(255, 240, 200) : Color.White;
+            drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), r.X, r.Y, r.Width, r.Height, tint, 1f, false);
+            if (selected)
+                DrawBorder(b, r, 3, new Color(188, 92, 32));
+
+            _stockIcons[i].drawInMenu(b, new Vector2(r.X + 10, r.Y + 12), 0.68f, 1f, 0.9f, StackDrawType.Hide, Color.White, false);
+            Utility.drawTextWithShadow(b, $"{s.Name} ({s.Ticker})", Game1.smallFont, new Vector2(r.X + 64, r.Y + 12), Game1.textColor);
+
+            float price = data.StockPrices.GetValueOrDefault(s.Ticker, s.BasePrice);
+            float ratio = price / s.BasePrice;
+            DrawScaledSmallText(
+                b,
+                $"现价 {price:N0}g ({ratio * 100f:0}% · 关联:{MarketEngine.GetSectorName(s.LinkedSector)})",
+                new Vector2(r.X + 64, r.Y + 46),
+                GetTrendColor(ratio),
+                0.80f);
+
+            int owned = data.StockSharesOwned.GetValueOrDefault(s.Ticker, 0);
+            if (owned > 0)
+            {
+                DrawScaledSmallText(b, $"{owned}股", new Vector2(r.Right - 84, r.Y + 14), new Color(36, 118, 52), 0.88f);
+            }
+        }
+
+        // Right stock detail panel
+        Rectangle right = new(x0 + 474, y0 + 114, 434, 442);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), right.X, right.Y, right.Width, right.Height, Color.White, 1f, false);
+
+        var sel = EndgameEngine.AllStocks[Math.Clamp(_selectedStockIdx, 0, 4)];
+        float selPrice = data.StockPrices.GetValueOrDefault(sel.Ticker, sel.BasePrice);
+        int selShares = data.StockSharesOwned.GetValueOrDefault(sel.Ticker, 0);
+        float avgCost = data.StockAvgCost.GetValueOrDefault(sel.Ticker, 0f);
+        long pnl = selShares > 0 ? (long)Math.Round((selPrice - avgCost) * selShares) : 0L;
+
+        Utility.drawTextWithShadow(b, $"{sel.Name} ({sel.Ticker})  现价 {selPrice:N0}g", Game1.smallFont, new Vector2(right.X + 18, right.Y + 14), Game1.textColor);
+        string holdLine = selShares > 0
+            ? $"持仓: {selShares}股 | 成本 {avgCost:N0}g | 浮盈: {(pnl >= 0 ? "+" : "")}{pnl:N0}g | 周息 {sel.WeeklyDivRate * 100f:0.0}%"
+            : $"当前空仓 | 基准价 {sel.BasePrice:N0}g | 周度现金分红率 {sel.WeeklyDivRate * 100f:0.0}%";
+        DrawScaledSmallText(b, holdLine, new Vector2(right.X + 18, right.Y + 46), pnl >= 0 ? new Color(38, 112, 54) : Color.Crimson, 0.80f);
+
+        // 7-Day Stock Price Chart
+        Rectangle chart = new(right.X + 16, right.Y + 78, 402, 112);
+        b.Draw(Game1.staminaRect, chart, new Color(242, 224, 192));
+        DrawBorder(b, chart, 2, new Color(162, 114, 72));
+
+        var hist = data.StockHistory.GetValueOrDefault(sel.Ticker, new List<float> { selPrice });
+        if (hist.Count > 1)
+        {
+            float minV = Math.Min(hist.Min(), sel.BasePrice * 0.45f);
+            float maxV = Math.Max(hist.Max(), sel.BasePrice * 1.45f);
+            float span = Math.Max(100f, maxV - minV);
+            Color lineCol = selPrice >= sel.BasePrice
+                ? (ModEntry.Config.RedUpGreenDown ? new Color(196, 38, 42) : new Color(34, 132, 56))
+                : (ModEntry.Config.RedUpGreenDown ? new Color(34, 132, 56) : new Color(196, 38, 42));
+
+            Vector2? prev = null;
+            for (int k = 0; k < hist.Count; k++)
+            {
+                float px = chart.X + 20 + k * ((chart.Width - 40f) / Math.Max(1, hist.Count - 1));
+                float py = chart.Bottom - 16 - ((hist[k] - minV) / span) * (chart.Height - 32f);
+                Vector2 pt = new(px, py);
+                if (prev.HasValue)
+                    DrawPixelLine(b, prev.Value, pt, lineCol, 3);
+                b.Draw(Game1.staminaRect, new Rectangle((int)px - 4, (int)py - 4, 8, 8), lineCol);
+                prev = pt;
+            }
+            DrawScaledSmallText(b, $"7日区间 {hist.Min():N0}g - {hist.Max():N0}g", new Vector2(chart.X + 10, chart.Y + 6), Color.DimGray, 0.75f);
+        }
+
+        string[] buyLabels = { "买 10 股", "买 50 股", "买 200 股" };
+        string[] sellLabels = { "卖 10 股", "卖 50 股", "清仓卖出" };
+        for (int i = 0; i < 3; i++)
+        {
+            DrawPillButton(b, _stockBuyBtns[i], buyLabels[i], highlighted: i == 1);
+            DrawPillButton(b, _stockSellBtns[i], sellLabels[i]);
+        }
+
+        DrawScaledSmallText(
+            b,
+            $"累计获股息: +{data.TotalDividendsEarned:N0}g   |   黑天鹅损失: -{data.TotalBlackSwanLosses:N0}g",
+            new Vector2(right.X + 18, right.Y + 314),
+            new Color(108, 62, 34),
+            0.80f);
+
+        int ly = right.Y + 344;
+        foreach (string log in data.RecentStockLogs.Take(3))
+        {
+            string clipped = log.Length > 34 ? log[..34] + "..." : log;
+            DrawScaledSmallText(b, clipped, new Vector2(right.X + 18, ly), Color.DimGray, 0.78f);
+            ly += 24;
+        }
+
+        DrawStatusMessage(b, x0, y0);
+    }
+
+    // ========================================================================
+    // TAB 6: FRIDAY ROYAL BLACK MARKET, PRIVILEGES & TOWN PHILANTHROPY
+    // ========================================================================
+    private void HandleBlackMarketTabClick(EconomySaveData data, int x, int y)
+    {
+        EndgameEngine.EnsureInitialized(data);
+
+        if (!EndgameEngine.IsAuctionOpenToday(data))
+        {
+            if (_auctionVipBtn.Contains(x, y))
+            {
+                bool ok = EndgameEngine.TryActivateVipSalonAuction(data, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "purchaseClick" : "cancel");
+                return;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < Math.Min(2, data.CurrentAuctionLots.Count); i++)
+            {
+                if (_auctionBidBtns[i].Contains(x, y))
+                {
+                    bool ok = EndgameEngine.TryBidOnAuctionLot(data, i, 50_000, buyoutNow: false, out string msg);
+                    SetStatus(msg, !ok && !msg.Contains("加价", StringComparison.Ordinal));
+                    Game1.playSound(ok ? "achievement" : "smallSelect");
+                    return;
+                }
+                if (_auctionBuyoutBtns[i].Contains(x, y))
+                {
+                    bool ok = EndgameEngine.TryBidOnAuctionLot(data, i, 50_000, buyoutNow: true, out string msg);
+                    SetStatus(msg, !ok);
+                    Game1.playSound(ok ? "achievement" : "cancel");
+                    return;
+                }
+            }
+        }
+
+        if (_weatherBtns[0].Contains(x, y))
+        {
+            bool ok = EndgameEngine.TryOrderTomorrowWeather(data, Game1.weather_sunny, 80_000, "万里晴空", out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "yoba" : "cancel");
+            return;
+        }
+        if (_weatherBtns[1].Contains(x, y))
+        {
+            bool ok = EndgameEngine.TryOrderTomorrowWeather(data, Game1.weather_rain, 120_000, "甘霖大雨", out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "yoba" : "cancel");
+            return;
+        }
+        if (_weatherBtns[2].Contains(x, y))
+        {
+            bool ok = EndgameEngine.TryOrderTomorrowWeather(data, Game1.weather_lightning, 180_000, "雷暴充电夜", out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "yoba" : "cancel");
+            return;
+        }
+        if (_bodyguardBtn.Contains(x, y))
+        {
+            bool ok = EndgameEngine.TryHireBodyguard(data, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "purchaseClick" : "cancel");
+            return;
+        }
+
+        for (int i = 0; i < EndgameEngine.PhilanthropyProjects.Length; i++)
+        {
+            if (_philanthropyBtns[i].Contains(x, y))
+            {
+                bool ok = EndgameEngine.TryFundPhilanthropy(data, EndgameEngine.PhilanthropyProjects[i].Id, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "achievement" : "cancel");
+                return;
+            }
+        }
+
+        if (_charityGalaBtn.Contains(x, y))
+        {
+            bool ok = EndgameEngine.TryHostCharityGala(data, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "achievement" : "cancel");
+            return;
+        }
+    }
+
+    private void DrawBlackMarketTab(SpriteBatch b, EconomySaveData data)
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+        EndgameEngine.EnsureInitialized(data);
+
+        DrawScaledSmallText(
+            b,
+            $"【皇家黑市与终局消费池】商会声望: {data.MercantilePrestige:N0}   |   每周五黑市开拍奇珍，天象护卫与百万公益助你挥金如土",
+            new Vector2(x0 + 36, y0 + 72),
+            new Color(102, 58, 28),
+            0.86f);
+
+        // Left: Royal Black Market Auction Hall
+        Rectangle auctionPan = new(x0 + 32, y0 + 108, 424, 460);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), auctionPan.X, auctionPan.Y, auctionPan.Width, auctionPan.Height, Color.White, 1f, false);
+
+        bool open = EndgameEngine.IsAuctionOpenToday(data);
+        Utility.drawTextWithShadow(
+            b,
+            open ? "【皇家黑市竞拍大厅】火热竞价中" : "【皇家黑市竞拍大厅】休市中 (周五开放)",
+            Game1.smallFont,
+            new Vector2(auctionPan.X + 16, auctionPan.Y + 12),
+            open ? new Color(162, 42, 42) : Color.DimGray);
+
+        if (!open)
+        {
+            DrawScaledSmallText(
+                b,
+                "定期拍会每周五开放，拍品涵盖自动抚摸机、星之果实、\n仙女盒等传说稀世珍宝。支付包场令可立即召集大佬竞拍！",
+                new Vector2(auctionPan.X + 18, auctionPan.Y + 140),
+                Color.DimGray,
+                0.84f);
+            DrawPillButton(b, _auctionVipBtn, "支付 50,000g 开启VIP秘密专场", highlighted: true);
+        }
+        else
+        {
+            for (int i = 0; i < Math.Min(2, data.CurrentAuctionLots.Count); i++)
+            {
+                var lot = data.CurrentAuctionLots[i];
+                Rectangle card = new(auctionPan.X + 14, auctionPan.Y + 48 + i * 168, 396, 158);
+                Color ct = lot.IsWonByPlayer ? new Color(232, 246, 224) : Color.White;
+                drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), card.X, card.Y, card.Width, card.Height, ct, 1f, false);
+
+                Item lotItem = EndgameEngine.CreateSafeLotItem(lot.ItemQualifiedId, lot.Quantity);
+                lotItem.drawInMenu(b, new Vector2(card.X + 10, card.Y + 12), 0.72f, 1f, 0.9f, StackDrawType.Draw, Color.White, false);
+
+                Utility.drawTextWithShadow(b, $"{lot.DisplayName} x{lot.Quantity}", Game1.smallFont, new Vector2(card.X + 74, card.Y + 14), Game1.textColor);
+                DrawScaledSmallText(
+                    b,
+                    $"当前出价: {lot.CurrentBid:N0}g  |  领拍: {lot.HighestBidderName}",
+                    new Vector2(card.X + 74, card.Y + 48),
+                    lot.IsWonByPlayer ? new Color(36, 128, 56) : new Color(168, 72, 28),
+                    0.82f);
+                DrawScaledSmallText(
+                    b,
+                    lot.IsClosed ? "状态: 已成交入库《超级大箱子》" : $"每次加价 +5万g  |  一口价约 {Math.Round(lot.BasePrice * 2.1 / 10000) * 10000:N0}g",
+                    new Vector2(card.X + 14, card.Y + 76),
+                    lot.IsClosed ? new Color(36, 128, 56) : Color.DimGray,
+                    0.78f);
+
+                DrawPillButton(b, _auctionBidBtns[i], lot.IsClosed ? "已拍结" : "加价 +5万g");
+                DrawPillButton(b, _auctionBuyoutBtns[i], lot.IsClosed ? "恭喜拍得" : "一口价截胡", highlighted: !lot.IsClosed);
+            }
+        }
+
+        int logY = auctionPan.Y + 392;
+        foreach (string l in data.RecentEndgameLogs.Take(2))
+        {
+            string clipped = l.Length > 34 ? l[..34] + "..." : l;
+            DrawScaledSmallText(b, clipped, new Vector2(auctionPan.X + 16, logY), Color.DimGray, 0.76f);
+            logY += 24;
+        }
+
+        // Right Top: Weather Altar & Bodyguard Protection
+        Rectangle privPan = new(x0 + 470, y0 + 108, 438, 164);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), privPan.X, privPan.Y, privPan.Width, privPan.Height, Color.White, 1f, false);
+
+        string tomorrowLabel = Game1.weatherForTomorrow switch
+        {
+            var w when w == Game1.weather_rain => "大雨",
+            var w when w == Game1.weather_lightning => "雷暴",
+            var w when w == Game1.weather_sunny => "晴天",
+            _ => "默认"
+        };
+        DrawScaledSmallText(
+            b,
+            $"【天象与护卫】铁壁护卫: {data.ActiveBodyguardCharges}/9次  |  明日天象: {tomorrowLabel}",
+            new Vector2(privPan.X + 14, privPan.Y + 12),
+            new Color(88, 48, 28),
+            0.84f);
+
+        DrawPillButton(b, _weatherBtns[0], "祈晴 8万");
+        DrawPillButton(b, _weatherBtns[1], "祈雨 12万");
+        DrawPillButton(b, _weatherBtns[2], "雷暴 18万");
+        DrawPillButton(b, _bodyguardBtn, $"雇铁壁保镖 15万 (+3次下矿免死回满 · 剩{data.ActiveBodyguardCharges}次)", highlighted: data.ActiveBodyguardCharges > 0);
+
+        // Right Bottom: Million-Gold Town Philanthropy & Charity Gala
+        Rectangle philPan = new(x0 + 470, y0 + 280, 438, 288);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), philPan.X, philPan.Y, philPan.Width, philPan.Height, Color.White, 1f, false);
+
+        for (int i = 0; i < EndgameEngine.PhilanthropyProjects.Length; i++)
+        {
+            var p = EndgameEngine.PhilanthropyProjects[i];
+            int py = philPan.Y + 16 + i * 68;
+            bool done = data.CompletedPhilanthropyIds.Contains(p.Id);
+            DrawScaledSmallText(b, p.Name, new Vector2(philPan.X + 14, py + 4), done ? new Color(36, 128, 56) : Game1.textColor, 0.90f);
+            DrawScaledSmallText(b, p.RewardSummary, new Vector2(philPan.X + 14, py + 32), Color.DimGray, 0.76f);
+            DrawPillButton(b, _philanthropyBtns[i], done ? "已竣工" : $"{p.Cost / 10000}万捐建", highlighted: done);
+        }
+
+        DrawPillButton(b, _charityGalaBtn, "举办皇家慈善晚宴 35万 (全镇好感 + 倾销减半)", highlighted: true);
 
         DrawStatusMessage(b, x0, y0);
     }

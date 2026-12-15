@@ -98,6 +98,20 @@ public sealed class EstateRecord
     public int TotalArtisanProcessedByButler { get; set; } = 0;
 }
 
+public sealed class BlackMarketLotRecord
+{
+    public string LotId { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string ItemQualifiedId { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+    public int BasePrice { get; set; }
+    public int CurrentBid { get; set; }
+    public string HighestBidderName { get; set; } = "";
+    public int AiMaxBudget { get; set; }
+    public bool IsClosed { get; set; }
+    public bool IsWonByPlayer { get; set; }
+}
+
 public sealed class EconomySaveData
 {
     public const string SaveDataKey = "Antigravity.PelicanMercantileExchange.SaveData.v1";
@@ -140,6 +154,26 @@ public sealed class EconomySaveData
     public Dictionary<string, EstateRecord> Estates { get; set; } = new();
     public List<string> RecentEstateLogs { get; set; } = new();
 
-    // ---- Reserved Extensible State for Phases 4 ~ 5 ----
+    // ---- Phase 5: Stock Exchange, Royal Black Market Auction, Privileges & Philanthropy ----
+    public Dictionary<string, float> StockPrices { get; set; } = new();
+    public Dictionary<string, List<float>> StockHistory { get; set; } = new();
+    public Dictionary<string, int> StockSharesOwned { get; set; } = new();
+    public Dictionary<string, float> StockAvgCost { get; set; } = new();
+    public List<string> RecentStockLogs { get; set; } = new();
+    public long TotalDividendsEarned { get; set; } = 0;
+    public long TotalBlackSwanLosses { get; set; } = 0;
+
+    public int LastAuctionDayGenerated { get; set; } = -1;
+    public int VipAuctionPassDay { get; set; } = -1;
+    public List<BlackMarketLotRecord> CurrentAuctionLots { get; set; } = new();
+
+    public string PendingForcedWeather { get; set; } = "";
+    public int PendingForcedWeatherForDay { get; set; } = -1;
+    public int ActiveBodyguardCharges { get; set; } = 0;
+    public HashSet<string> CompletedPhilanthropyIds { get; set; } = new();
+    public int LastCharityGalaTotalDays { get; set; } = -99;
+    public List<string> RecentEndgameLogs { get; set; } = new();
+
+    // ---- Reserved Extensible State ----
     public Dictionary<string, string> ExtensionData { get; set; } = new();
 }

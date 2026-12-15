@@ -178,6 +178,7 @@ public sealed class ModEntry : Mod
         MarketEngine.EnsureInitialized(SaveData);
         CaravanEngine.EnsureWeeklyOrders(SaveData, SaveData.LastProcessedTotalDays >= 0 ? SaveData.LastProcessedTotalDays : Game1.Date.TotalDays);
         EstateEngine.EnsureEstatesInitialized(SaveData);
+        EndgameEngine.EnsureInitialized(SaveData);
         ApplyEstateLocationFlags();
         EstateButlerEngine.DespawnAllButlers();
         EstateButlerEngine.RespawnActiveButlers(SaveData);
@@ -216,14 +217,16 @@ public sealed class ModEntry : Mod
             var caravanNotes = isInit ? new List<string>() : CaravanEngine.ProcessDailyCaravanTick(SaveData, today);
             var estateNotes = isInit ? new List<string>() : EstateEngine.ProcessDailyEstateTick(SaveData, today);
             var butlerNotes = isInit ? new List<string>() : EstateButlerEngine.ProcessDailyButlerTick(SaveData, today);
+            var endgameNotes = isInit ? new List<string>() : EndgameEngine.ProcessDailyEndgameTick(SaveData, today);
             if (isInit)
             {
                 CaravanEngine.EnsureWeeklyOrders(SaveData, today);
                 EstateEngine.EnsureEstatesInitialized(SaveData);
+                EndgameEngine.EnsureInitialized(SaveData);
             }
             SaveData.LastProcessedTotalDays = today;
 
-            foreach (string note in bankNotes.Concat(caravanNotes).Concat(estateNotes).Concat(butlerNotes))
+            foreach (string note in bankNotes.Concat(caravanNotes).Concat(estateNotes).Concat(butlerNotes).Concat(endgameNotes))
             {
                 Game1.addHUDMessage(new HUDMessage(note, HUDMessage.newQuest_type));
             }
@@ -243,6 +246,8 @@ public sealed class ModEntry : Mod
     {
         if (!Config.EnableMod || SaveData == null || !Context.IsMainPlayer)
             return;
+
+        EndgameEngine.ReapplyForcedWeatherIfPending(SaveData);
 
         // Record all items placed in Farm Shipping Bin & Mini-Shipping Bins before overnight shipping clears them!
         Farm? farm = Game1.getFarm();
@@ -400,7 +405,7 @@ public sealed class ModEntry : Mod
     {
         helper.ConsoleCommands.Add(
             "pme_open",
-            "立即打开《星露谷商会与商业银行》主界面（用法：pme_open [market|bank|caravan|estate]）。",
+            "立即打开《星露谷商会与商业银行》主界面（用法：pme_open [market|bank|caravan|estate|stock|blackmarket]）。",
             (_, args) =>
             {
                 if (!Context.IsWorldReady || SaveData == null)
@@ -414,9 +419,34 @@ public sealed class ModEntry : Mod
                     if (args[0].Equals("bank", StringComparison.OrdinalIgnoreCase)) tab = 1;
                     else if (args[0].Equals("caravan", StringComparison.OrdinalIgnoreCase)) tab = 2;
                     else if (args[0].Equals("estate", StringComparison.OrdinalIgnoreCase)) tab = 3;
+                    else if (args[0].Equals("stock", StringComparison.OrdinalIgnoreCase)) tab = 4;
+                    else if (args[0].Equals("blackmarket", StringComparison.OrdinalIgnoreCase)) tab = 5;
                 }
                 Game1.activeClickableMenu = new MercantileExchangeMenu(tab);
                 Monitor.Log("已打开商会与银行界面。", LogLevel.Info);
+            });
+
+        helper.ConsoleCommands.Add(
+            "pme_blackswan",
+            "在指定或首只股票触发一次黑天鹅事故与大股东分摊（用法：pme_blackswan [STAR|PEER|CLNT|ROBN|WILL]）。",
+            (_, args) =>
+            {
+                if (!Context.IsWorldReady || SaveData == null) return;
+                string ticker = args.Length > 0 ? args[0].ToUpperInvariant() : "STAR";
+                EndgameEngine.TriggerStockBlackSwan(SaveData, ticker, out string msg);
+                Monitor.Log(msg, LogLevel.Info);
+            });
+
+        helper.ConsoleCommands.Add(
+            "pme_auction",
+            "免费开放今日皇家黑市特邀拍卖会（测试或随时体验竞拍）。",
+            (_, _) =>
+            {
+                if (!Context.IsWorldReady || SaveData == null) return;
+                SaveData.VipAuctionPassDay = BankEngine.GetEffectiveToday(SaveData);
+                EndgameEngine.EnsureInitialized(SaveData);
+                Game1.activeClickableMenu = new MercantileExchangeMenu(5);
+                Monitor.Log("已开启皇家黑市暗拍厅！", LogLevel.Info);
             });
 
         helper.ConsoleCommands.Add(
@@ -478,8 +508,9 @@ public sealed class ModEntry : Mod
                     var cNotes = CaravanEngine.ProcessDailyCaravanTick(SaveData, simDay);
                     var eNotes = EstateEngine.ProcessDailyEstateTick(SaveData, simDay);
                     var bNotes = EstateButlerEngine.ProcessDailyButlerTick(SaveData, simDay);
+                    var gNotes = EndgameEngine.ProcessDailyEndgameTick(SaveData, simDay);
                     SaveData.LastProcessedTotalDays = simDay;
-                    foreach (string n in notes.Concat(cNotes).Concat(eNotes).Concat(bNotes))
+                    foreach (string n in notes.Concat(cNotes).Concat(eNotes).Concat(bNotes).Concat(gNotes))
                         Monitor.Log("  " + n, LogLevel.Info);
                 }
                 Monitor.Log($"已模拟结算 {days} 天的市场行情与银行利息/存贷款账期！活期余额={SaveData.DemandDepositBalance:N0}g，信用分={SaveData.CreditScore}。", LogLevel.Info);

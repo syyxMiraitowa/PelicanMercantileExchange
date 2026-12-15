@@ -6,7 +6,11 @@ public sealed record TermPlanDef(string Name, int Days, float TotalBonusRate, in
 
 public static class BankEngine
 {
-    public const long DemandInterestCap = 500_000L;     // 前 50万g 享受活期利息，超出部分免息托管防后期挂机印钞
+    public const long DemandInterestCap = 500_000L;     // 基础前 50万g 享受活期利息（建成黄金荣耀基金后扩至 150万g）
+    public const long ExpandedDemandInterestCap = 1_500_000L;
+
+    public static long GetDemandInterestCap(EconomySaveData data) =>
+        data.CompletedPhilanthropyIds.Contains("GOLDEN_MEMORIAL") ? ExpandedDemandInterestCap : DemandInterestCap;
     public const float DemandDailyRate = 0.0012f;       // 活期日息 0.12%（50万封顶约 600g/日）
     public const float EarlyWithdrawFeeRate = 0.03f;    // 定期提前赎回违约金 3%
     public const int MaxActiveTermDeposits = 4;
@@ -366,10 +370,10 @@ public static class BankEngine
     {
         var notifications = new List<string>();
 
-        // 1. Demand deposit daily interest (capped at first 500,000g)
+        // 1. Demand deposit daily interest (capped at 500,000g base, or 1,500,000g with Golden Memorial upgrade)
         if (data.DemandDepositBalance > 0)
         {
-            long interestBearing = Math.Min(data.DemandDepositBalance, DemandInterestCap);
+            long interestBearing = Math.Min(data.DemandDepositBalance, GetDemandInterestCap(data));
             int dailyInt = (int)Math.Floor(interestBearing * DemandDailyRate);
             if (dailyInt > 0)
             {

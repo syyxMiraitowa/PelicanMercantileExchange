@@ -854,10 +854,131 @@ internal static class AutoTestRunner
 
                 Record("T23_ButlerWeeklyPayrollAndResignation", paidSalaryOk && resignedCleanly,
                     $"PaidSalary={paidSalaryOk}, ResignedCleanly={resignedCleanly}, FinalTier={payRec.ButlerTier}");
-                _phase = 44;
+                _phase = 51;
                 break;
 
-            case 44:
+            case 51:
+                // Phase 5 (T24): Pelican Five Enterprise Stock Exchange Buy, Black Swan & Partial Sell
+                Game1.exitActiveMenu();
+                var sd5 = ModEntry.SaveData!;
+                Game1.player.Money = 12_000_000;
+                EndgameEngine.EnsureInitialized(sd5);
+
+                var stockMenu = new MercantileExchangeMenu(4);
+                Game1.activeClickableMenu = stockMenu;
+
+                var starRow = stockMenu.TestStockRowBtn(3); // STAR
+                stockMenu.receiveLeftClick(starRow.Center.X, starRow.Center.Y);
+                var buy50 = stockMenu.TestStockBuyBtn(1);
+                stockMenu.receiveLeftClick(buy50.Center.X, buy50.Center.Y);
+                stockMenu.receiveLeftClick(buy50.Center.X, buy50.Center.Y); // 100 shares
+
+                var peerRow = stockMenu.TestStockRowBtn(0); // PEER
+                stockMenu.receiveLeftClick(peerRow.Center.X, peerRow.Center.Y);
+                stockMenu.receiveLeftClick(buy50.Center.X, buy50.Center.Y); // 50 shares
+
+                // Re-select STAR and trigger Black Swan shock so chart, holdings & black swan log show cleanly
+                stockMenu.receiveLeftClick(starRow.Center.X, starRow.Center.Y);
+                EndgameEngine.TriggerStockBlackSwan(sd5, "STAR", out _);
+
+                int starAfterBuy = sd5.StockSharesOwned.GetValueOrDefault("STAR", 0);
+                long blackSwanLoss = sd5.TotalBlackSwanLosses;
+                var sell50 = stockMenu.TestStockSellBtn(1);
+                stockMenu.receiveLeftClick(sell50.Center.X, sell50.Center.Y);
+                int starAfterSell = sd5.StockSharesOwned.GetValueOrDefault("STAR", 0);
+
+                Record("T24_StockExchangeBuyBlackSwanAndSell",
+                    starAfterBuy == 100 && blackSwanLoss > 0 && starAfterSell == 50,
+                    $"AfterBuy={starAfterBuy}, SwanLoss={blackSwanLoss:N0}g, AfterSell={starAfterSell}");
+
+                QueueScreenshot("23_stock_exchange_tab.png", delayFrames: 6);
+                _phase = 52;
+                break;
+
+            case 52:
+                // Phase 5 (T25-T27): Royal Black Market Live Bidding, Tomorrow Rain Altar & Bodyguard Rescue
+                var sdBm = ModEntry.SaveData!;
+                var bmMenu = new MercantileExchangeMenu(5);
+                Game1.activeClickableMenu = bmMenu;
+
+                if (!EndgameEngine.IsAuctionOpenToday(sdBm))
+                {
+                    var vipBtn = bmMenu.TestAuctionVipBtn;
+                    bmMenu.receiveLeftClick(vipBtn.Center.X, vipBtn.Center.Y);
+                }
+
+                bool aiCounterBidObserved = false;
+                var lot0 = sdBm.CurrentAuctionLots[0];
+                int initBid = lot0.CurrentBid;
+                for (int b = 0; b < 10 && !lot0.IsWonByPlayer; b++)
+                {
+                    var bidBtn = bmMenu.TestAuctionBidBtn(0);
+                    bmMenu.receiveLeftClick(bidBtn.Center.X, bidBtn.Center.Y);
+                    if (!lot0.IsWonByPlayer && lot0.CurrentBid > initBid)
+                        aiCounterBidObserved = true;
+                }
+                if (!lot0.IsWonByPlayer)
+                {
+                    var boBtn = bmMenu.TestAuctionBuyoutBtn(0);
+                    bmMenu.receiveLeftClick(boBtn.Center.X, boBtn.Center.Y);
+                }
+
+                Record("T25_RoyalBlackMarketLiveBidding",
+                    lot0.IsWonByPlayer && lot0.CurrentBid > initBid,
+                    $"Lot={lot0.DisplayName}, Won={lot0.IsWonByPlayer}, FinalBid={lot0.CurrentBid:N0}g, AiCounterBid={aiCounterBidObserved}");
+
+                var rainBtn = bmMenu.TestWeatherBtn(1);
+                bmMenu.receiveLeftClick(rainBtn.Center.X, rainBtn.Center.Y);
+                bool rainLocked = Game1.weatherForTomorrow == Game1.weather_rain
+                    && Game1.netWorldState.Value.GetWeatherForLocation("Default").WeatherForTomorrow == Game1.weather_rain;
+                Record("T26_WeatherAltarTomorrowForecast", rainLocked, $"WeatherForTomorrow={Game1.weatherForTomorrow}");
+
+                var bgBtn = bmMenu.TestBodyguardBtn;
+                bmMenu.receiveLeftClick(bgBtn.Center.X, bgBtn.Center.Y);
+                Game1.activeClickableMenu = null;
+                Game1.player.temporarilyInvincible = false;
+                Game1.player.health = 4;
+                Game1.player.takeDamage(999, overrideParry: true, null!);
+                Record("T27_BodyguardLethalDamageRescue",
+                    Game1.player.health == Game1.player.maxHealth && sdBm.ActiveBodyguardCharges == 2,
+                    $"Health={Game1.player.health}/{Game1.player.maxHealth}, ChargesLeft={sdBm.ActiveBodyguardCharges}");
+                Game1.activeClickableMenu = bmMenu;
+
+                QueueScreenshot("24_black_market_philanthropy_tab.png", delayFrames: 6);
+                _phase = 53;
+                break;
+
+            case 53:
+                // Phase 5 (T28): Million-Gold Town Philanthropy (+6% Port Boost, 150w Cap, Endless Fortune) & Charity Gala
+                var sdPh = ModEntry.SaveData!;
+                var phMenu = (Game1.activeClickableMenu as MercantileExchangeMenu) ?? new MercantileExchangeMenu(5);
+                Game1.activeClickableMenu = phMenu;
+
+                sdPh.ItemSaturation.Clear();
+                var sampleMelon = ItemRegistry.Create<SObject>("(O)254");
+                float prePortMult = MarketEngine.GetEffectiveItemMultiplier(sampleMelon);
+
+                phMenu.receiveLeftClick(phMenu.TestPhilanthropyBtn(0).Center.X, phMenu.TestPhilanthropyBtn(0).Center.Y); // 100w Clinic
+                phMenu.receiveLeftClick(phMenu.TestPhilanthropyBtn(1).Center.X, phMenu.TestPhilanthropyBtn(1).Center.Y); // 250w Trade Port (+6%)
+                float postPortMult = MarketEngine.GetEffectiveItemMultiplier(sampleMelon);
+
+                phMenu.receiveLeftClick(phMenu.TestPhilanthropyBtn(2).Center.X, phMenu.TestPhilanthropyBtn(2).Center.Y); // 500w Golden Memorial
+                bool memorialRewardsOk = BankEngine.GetDemandInterestCap(sdPh) == 1_500_000L
+                    && SuperChestBridge.CountItemAvailable("(BC)127") >= 1;
+
+                sdPh.ItemSaturation["(O)254"] = 0.40f;
+                phMenu.receiveLeftClick(phMenu.TestCharityGalaBtn.Center.X, phMenu.TestCharityGalaBtn.Center.Y); // 35w Gala
+                float postGalaSat = sdPh.ItemSaturation.GetValueOrDefault("(O)254", 0f);
+
+                Record("T28_MillionGoldPhilanthropyAndGala",
+                    sdPh.CompletedPhilanthropyIds.Count == 3 && postPortMult > prePortMult * 1.04f && memorialRewardsOk && postGalaSat <= 0.21f,
+                    $"Projects={sdPh.CompletedPhilanthropyIds.Count}/3, PortMult={prePortMult:0.00}->{postPortMult:0.00}, Cap={BankEngine.GetDemandInterestCap(sdPh)}, SatAfterGala={postGalaSat:0.00}");
+
+                QueueScreenshot("25_endgame_tycoon_completed.png", delayFrames: 6);
+                _phase = 54;
+                break;
+
+            case 54:
                 // Test T18: 3-day rent default safe evacuation returning Keg (BC)12 from MeadowFarm into SuperSharedChest!
                 var sdEvac = ModEntry.SaveData!;
                 int kegsBefore = SuperChestBridge.CountItemAvailable("(BC)12");

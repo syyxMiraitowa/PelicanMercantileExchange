@@ -56,6 +56,11 @@ public static class EconomyPatches
             AccessTools.Method(typeof(TV), nameof(TV.selectChannel)),
             prefix: new HarmonyMethod(typeof(EconomyPatches), nameof(TV_SelectChannel_Prefix)));
 
+        // 4. Phase 5: Bodyguard Fatal-Damage Rescue inside Mines/Combat
+        harmony.Patch(
+            AccessTools.Method(typeof(Farmer), nameof(Farmer.takeDamage)),
+            postfix: new HarmonyMethod(typeof(EconomyPatches), nameof(Farmer_TakeDamage_Postfix)));
+
         if (AutoTestRunner.IsEnabled)
         {
             harmony.Patch(
@@ -259,5 +264,29 @@ public static class EconomyPatches
         Game1.drawObjectDialogue(report);
         Game1.afterDialogues = __instance.turnOffTV;
         return false;
+    }
+
+    private static void Farmer_TakeDamage_Postfix(Farmer __instance)
+    {
+        if (!ModEntry.Config.EnableMod || __instance != Game1.player || __instance.health > 0)
+            return;
+
+        var data = ModEntry.SaveData;
+        if (data == null || data.ActiveBodyguardCharges <= 0)
+            return;
+
+        data.ActiveBodyguardCharges--;
+        __instance.health = Math.Max(1, __instance.maxHealth);
+        __instance.Stamina = Math.Max(1f, __instance.MaxStamina);
+        __instance.temporarilyInvincible = true;
+        __instance.temporaryInvincibilityTimer = 0;
+        __instance.currentTemporaryInvincibilityDuration = 3000;
+        __instance.flashDuringThisTemporaryInvincibility = true;
+
+        EndgameEngine.AddEndgameLog(data, $"铁壁保镖挡下致命一击并回满生命（剩余 {data.ActiveBodyguardCharges} 次）");
+        Game1.playSound("healSound");
+        Game1.addHUDMessage(new HUDMessage(
+            $"【铁壁保镖救驾】已替你挡下致命重伤并灌下圣药！生命体力全满（剩 {data.ActiveBodyguardCharges} 次）。",
+            HUDMessage.achievement_type));
     }
 }
