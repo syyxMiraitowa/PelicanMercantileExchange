@@ -33,8 +33,13 @@ public sealed class ModEntry : Mod
         helper.Events.GameLoop.DayStarted += OnDayStarted;
         helper.Events.GameLoop.DayEnding += OnDayEnding;
         helper.Events.GameLoop.Saving += OnSaving;
+        helper.Events.GameLoop.Saved += OnSaved;
+        helper.Events.GameLoop.ReturnedToTitle += OnReturnedToTitle;
+        helper.Events.GameLoop.UpdateTicked += OnUpdateTicked;
+        helper.Events.GameLoop.TimeChanged += OnTimeChanged;
         helper.Events.Content.AssetRequested += OnAssetRequested;
         helper.Events.Display.RenderedWorld += OnRenderedWorld;
+        helper.Events.Input.ButtonPressed += OnButtonPressed;
         helper.Events.Input.ButtonsChanged += OnButtonsChanged;
 
         RegisterConsoleCommands(helper);
@@ -145,6 +150,18 @@ public sealed class ModEntry : Mod
             string name = e.NameWithoutLocale.BaseName;
             e.LoadFrom(() => EstateMapBuilder.BuildMapForAsset(name), AssetLoadPriority.Exclusive);
         }
+        else if (e.NameWithoutLocale.IsEquivalentTo(EstateButlerEngine.FarmerSpriteAsset))
+        {
+            e.LoadFrom(() => EstateButlerEngine.BuildButlerSpriteTexture(isSteward: false), AssetLoadPriority.Exclusive);
+        }
+        else if (e.NameWithoutLocale.IsEquivalentTo(EstateButlerEngine.StewardSpriteAsset))
+        {
+            e.LoadFrom(() => EstateButlerEngine.BuildButlerSpriteTexture(isSteward: true), AssetLoadPriority.Exclusive);
+        }
+        else if (e.NameWithoutLocale.BaseName.StartsWith("Portraits/PME_Butler_", StringComparison.OrdinalIgnoreCase))
+        {
+            e.LoadFrom(() => Game1.content.Load<Texture2D>("Portraits/Lewis"), AssetLoadPriority.Exclusive);
+        }
     }
 
     private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
@@ -162,6 +179,8 @@ public sealed class ModEntry : Mod
         CaravanEngine.EnsureWeeklyOrders(SaveData, SaveData.LastProcessedTotalDays >= 0 ? SaveData.LastProcessedTotalDays : Game1.Date.TotalDays);
         EstateEngine.EnsureEstatesInitialized(SaveData);
         ApplyEstateLocationFlags();
+        EstateButlerEngine.DespawnAllButlers();
+        EstateButlerEngine.RespawnActiveButlers(SaveData);
 
         GameLocation? town = Game1.getLocationFromName("Town");
         if (town?.Map != null)
@@ -196,6 +215,7 @@ public sealed class ModEntry : Mod
             var bankNotes = isInit ? new List<string>() : BankEngine.ProcessDailyBankTick(SaveData, today);
             var caravanNotes = isInit ? new List<string>() : CaravanEngine.ProcessDailyCaravanTick(SaveData, today);
             var estateNotes = isInit ? new List<string>() : EstateEngine.ProcessDailyEstateTick(SaveData, today);
+            var butlerNotes = isInit ? new List<string>() : EstateButlerEngine.ProcessDailyButlerTick(SaveData, today);
             if (isInit)
             {
                 CaravanEngine.EnsureWeeklyOrders(SaveData, today);
@@ -203,11 +223,13 @@ public sealed class ModEntry : Mod
             }
             SaveData.LastProcessedTotalDays = today;
 
-            foreach (string note in bankNotes.Concat(caravanNotes).Concat(estateNotes))
+            foreach (string note in bankNotes.Concat(caravanNotes).Concat(estateNotes).Concat(butlerNotes))
             {
                 Game1.addHUDMessage(new HUDMessage(note, HUDMessage.newQuest_type));
             }
         }
+
+        EstateButlerEngine.RespawnActiveButlers(SaveData);
 
         if (Config.ShowMorningMarketToast)
         {
@@ -258,10 +280,53 @@ public sealed class ModEntry : Mod
 
     private void OnSaving(object? sender, SavingEventArgs e)
     {
+        // Always despawn virtual butler NPCs prior to XML save serialization to keep save files 100% clean
+        EstateButlerEngine.DespawnAllButlers();
+
         if (Context.IsMainPlayer && SaveData != null)
         {
             Helper.Data.WriteSaveData(EconomySaveData.SaveDataKey, SaveData);
         }
+    }
+
+    private void OnSaved(object? sender, SavedEventArgs e)
+    {
+        if (SaveData != null)
+            EstateButlerEngine.RespawnActiveButlers(SaveData);
+    }
+
+    private void OnReturnedToTitle(object? sender, ReturnedToTitleEventArgs e)
+    {
+        EstateButlerEngine.DespawnAllButlers();
+    }
+
+    private void OnUpdateTicked(object? sender, UpdateTickedEventArgs e)
+    {
+        if (!Context.IsWorldReady || !Config.EnableMod || SaveData == null)
+            return;
+
+        if (Context.IsPlayerFree)
+            EstateButlerEngine.UpdateLiveInCurrentLocation(SaveData, Game1.currentGameTime);
+    }
+
+    private void OnTimeChanged(object? sender, TimeChangedEventArgs e)
+    {
+        if (!Context.IsWorldReady || !Config.EnableMod || SaveData == null || !Context.IsMainPlayer)
+            return;
+
+        EstateButlerEngine.PerformTenMinuteOffscreenWork(SaveData, e.NewTime);
+    }
+
+    private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
+    {
+        if (!Context.IsWorldReady || !Context.IsPlayerFree || !Config.EnableMod || SaveData == null)
+            return;
+
+        if (!e.Button.IsActionButton() || Game1.currentLocation == null)
+            return;
+
+        if (EstateButlerEngine.TryHandleButlerInteraction(SaveData, Game1.currentLocation, e.Cursor.GrabTile, e.Cursor.Tile))
+            Helper.Input.Suppress(e.Button);
     }
 
     private void OnButtonsChanged(object? sender, ButtonsChangedEventArgs e)
@@ -412,8 +477,9 @@ public sealed class ModEntry : Mod
                     var notes = BankEngine.ProcessDailyBankTick(SaveData, simDay);
                     var cNotes = CaravanEngine.ProcessDailyCaravanTick(SaveData, simDay);
                     var eNotes = EstateEngine.ProcessDailyEstateTick(SaveData, simDay);
+                    var bNotes = EstateButlerEngine.ProcessDailyButlerTick(SaveData, simDay);
                     SaveData.LastProcessedTotalDays = simDay;
-                    foreach (string n in notes.Concat(cNotes).Concat(eNotes))
+                    foreach (string n in notes.Concat(cNotes).Concat(eNotes).Concat(bNotes))
                         Monitor.Log("  " + n, LogLevel.Info);
                 }
                 Monitor.Log($"已模拟结算 {days} 天的市场行情与银行利息/存贷款账期！活期余额={SaveData.DemandDepositBalance:N0}g，信用分={SaveData.CreditScore}。", LogLevel.Info);

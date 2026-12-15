@@ -83,18 +83,47 @@ public static class EconomyPatches
 
             string estateId = args.Length > 1 ? args[1] : loc.Name;
             string estateTitle = EstateMapBuilder.AllEstates.FirstOrDefault(e => e.LocationName == estateId)?.DisplayName ?? "商会庄园";
-            var choices = new[]
+            var data = ModEntry.SaveData;
+            EstateRecord? rec = null;
+            if (data != null)
+                data.Estates.TryGetValue(estateId, out rec);
+
+            var choices = new List<Response>
             {
-                new Response("OpenEstateUI", "打开商会地产与经济中心"),
-                new Response("ReturnTown", "乘商会马车返回鹈鹕镇广场"),
-                new Response("Cancel", "继续视察庄园")
+                new("OpenEstateUI", "打开商会地产与管家面板")
             };
-            loc.createQuestionDialogue($"【{estateTitle}】商会地产服务路牌：", choices, (_, answer) =>
+            if (data != null && rec != null && rec.Status != EstateOwnershipStatus.Unowned)
+            {
+                if (rec.ButlerTier == 0)
+                    choices.Add(new Response("HireSteward", "立即聘用全能总管 (55,000g/周)"));
+                else
+                    choices.Add(new Response("CycleSeed", $"切换自动补种 ({EstateButlerEngine.GetSeedModeLabel(rec.AutoSeedItemId)})"));
+            }
+            choices.Add(new Response("ReturnTown", "乘商会马车返回鹈鹕镇广场"));
+            choices.Add(new Response("Cancel", "继续视察庄园"));
+
+            string butlerDesc = rec != null && rec.ButlerTier > 0
+                ? $"[管家: {EstateButlerEngine.GetTierTitle(rec.ButlerTier)} · 补种:{EstateButlerEngine.GetSeedModeLabel(rec.AutoSeedItemId)}]"
+                : "[暂未雇佣驻场管家]";
+
+            loc.createQuestionDialogue($"【{estateTitle}】{butlerDesc}：", choices.ToArray(), (_, answer) =>
             {
                 if (answer == "OpenEstateUI")
                 {
                     Game1.playSound("bigSelect");
                     Game1.activeClickableMenu = new MercantileExchangeMenu(3);
+                }
+                else if (answer == "HireSteward" && data != null)
+                {
+                    bool ok = EstateButlerEngine.TrySetButlerTier(data, estateId, 2, out string msg);
+                    Game1.playSound(ok ? "achievement" : "cancel");
+                    Game1.addHUDMessage(new HUDMessage(msg, HUDMessage.newQuest_type));
+                }
+                else if (answer == "CycleSeed" && data != null)
+                {
+                    EstateButlerEngine.CycleButlerSeedPreference(data, estateId, out string msg);
+                    Game1.playSound("smallSelect");
+                    Game1.addHUDMessage(new HUDMessage(msg, HUDMessage.newQuest_type));
                 }
                 else if (answer == "ReturnTown")
                 {

@@ -90,8 +90,12 @@ public sealed class EstateRecord
     public int RentOverdueDays { get; set; } = 0;
     public string MortgageLoanId { get; set; } = "";
     public int ButlerTier { get; set; } = 0; // 0=无, 1=初级农夫(2万/周), 2=全能总管(5.5万/周)
-    public string AutoSeedItemId { get; set; } = "";
+    public string AutoSeedItemId { get; set; } = ""; // ""=智能当季优选, "NONE"=仅收割浇水, 或具体种子ID如 "472"/"486"/"454"
     public bool AutoManageArtisan { get; set; } = true;
+    public int NextButlerPayDueTotalDays { get; set; } = -1;
+    public int ButlerUnpaidDays { get; set; } = 0;
+    public int TotalHarvestedByButler { get; set; } = 0;
+    public int TotalArtisanProcessedByButler { get; set; } = 0;
 }
 
 public sealed class EconomySaveData

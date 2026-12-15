@@ -1,5 +1,7 @@
 using StardewValley;
+using StardewValley.GameData.Crops;
 using StardewValley.Inventories;
+using SObject = StardewValley.Object;
 
 namespace PelicanMercantileExchange;
 
@@ -184,5 +186,120 @@ public static class SuperChestBridge
         }
 
         return "待领取";
+    }
+
+    public static string? FindBestPlantableSeedInStorage(GameLocation loc)
+    {
+        if (loc == null || Game1.cropData == null)
+            return null;
+
+        bool ignoreSeasons = loc.IsGreenhouse || loc.SeedsIgnoreSeasonsHere();
+        Season season = loc.GetSeason();
+
+        string? bestSeedId = null;
+        int bestHarvestPrice = -1;
+
+        void ScanList(IList<Item?>? list)
+        {
+            if (list == null)
+                return;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] is not SObject obj || obj.Stack <= 0 || obj.TypeDefinitionId != "(O)")
+                    continue;
+
+                if (!Game1.cropData.TryGetValue(obj.ItemId, out CropData? cropData) || cropData == null)
+                    continue;
+
+                if (!ignoreSeasons && cropData.Seasons != null && !cropData.Seasons.Contains(season))
+                    continue;
+
+                int harvestPrice = 10;
+                if (!string.IsNullOrEmpty(cropData.HarvestItemId) &&
+                    Game1.objectData != null &&
+                    Game1.objectData.TryGetValue(cropData.HarvestItemId, out var harvestData) &&
+                    harvestData != null)
+                {
+                    harvestPrice = harvestData.Price;
+                }
+
+                if (harvestPrice > bestHarvestPrice)
+                {
+                    bestHarvestPrice = harvestPrice;
+                    bestSeedId = obj.ItemId;
+                }
+            }
+        }
+
+        if (TryGetSuperChestInventory(out Inventory? globalInv))
+            ScanList(globalInv);
+
+        ScanList(Game1.player?.Items);
+        return bestSeedId;
+    }
+
+    public static bool TryConsumeBestArtisanInput(bool isKeg, out SObject? consumedOne)
+    {
+        consumedOne = null;
+        IList<Item?>? bestList = null;
+        int bestIndex = -1;
+        int bestPrice = -1;
+
+        static bool IsEligibleInput(SObject obj, bool forKeg)
+        {
+            if (obj.Stack <= 0 || obj.Price <= 0 || obj.TypeDefinitionId != "(O)")
+                return false;
+
+            if (obj.Category == SObject.FruitsCategory || obj.Category == SObject.VegetableCategory)
+                return true;
+
+            if (forKeg && (obj.QualifiedItemId == "(O)304" || obj.QualifiedItemId == "(O)262")) // Hops or Wheat
+                return true;
+
+            if (!forKeg && obj.QualifiedItemId == "(O)812") // Fish Roe
+                return true;
+
+            return false;
+        }
+
+        void Scan(IList<Item?>? list)
+        {
+            if (list == null)
+                return;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] is not SObject obj || !IsEligibleInput(obj, isKeg))
+                    continue;
+
+                if (obj.Price > bestPrice)
+                {
+                    bestPrice = obj.Price;
+                    bestList = list;
+                    bestIndex = i;
+                }
+            }
+        }
+
+        if (TryGetSuperChestInventory(out Inventory? globalInv))
+            Scan(globalInv);
+
+        if (bestList == null)
+            Scan(Game1.player?.Items);
+
+        if (bestList == null || bestIndex < 0 || bestList[bestIndex] is not SObject target)
+            return false;
+
+        if (target.getOne() is not SObject clone)
+            return false;
+
+        clone.Stack = 1;
+        target.Stack -= 1;
+        if (target.Stack <= 0)
+            bestList[bestIndex] = null;
+
+        consumedOne = clone;
+        return true;
     }
 }

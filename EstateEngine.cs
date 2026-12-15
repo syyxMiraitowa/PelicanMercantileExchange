@@ -200,10 +200,13 @@ public static class EstateEngine
         }
 
         int evacuated = EvacuateEstateItemsToStorage(locName);
+        EstateButlerEngine.DespawnButler(locName);
         rec.Status = EstateOwnershipStatus.Unowned;
         rec.NextRentDueTotalDays = -1;
         rec.RentOverdueDays = 0;
         rec.ButlerTier = 0;
+        rec.NextButlerPayDueTotalDays = -1;
+        rec.ButlerUnpaidDays = 0;
 
         AddEstateLog(data, $"主动退租【{def.DisplayName}】，安全回收 {evacuated} 组设备物品");
         message = $"已退租【{def.DisplayName}】！庄园内 {evacuated} 件机器/宝箱物品已全部退回大箱子/背包。";
@@ -300,10 +303,13 @@ public static class EstateEngine
                 if (rec.RentOverdueDays > 3)
                 {
                     int moved = EvacuateEstateItemsToStorage(def.LocationName);
+                    EstateButlerEngine.DespawnButler(def.LocationName);
                     rec.Status = EstateOwnershipStatus.Unowned;
                     rec.NextRentDueTotalDays = -1;
                     rec.RentOverdueDays = 0;
                     rec.ButlerTier = 0;
+                    rec.NextButlerPayDueTotalDays = -1;
+                    rec.ButlerUnpaidDays = 0;
 
                     AddEstateLog(data, $"欠租超3天收回【{def.DisplayName}】，已退回 {moved} 件设备至大箱子", currentTotalDays);
                     notifications.Add($"【商会收地通知】{def.DisplayName} 欠租超过 3 天已收回租赁权，地皮上 {moved} 件设备与物品已全部退回大箱子！");
@@ -319,7 +325,7 @@ public static class EstateEngine
         return notifications;
     }
 
-    private static bool TrySpendLiquid(EconomySaveData data, int amount)
+    internal static bool TrySpendLiquid(EconomySaveData data, int amount)
     {
         if (amount <= 0)
             return true;

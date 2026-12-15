@@ -30,6 +30,7 @@ internal static class AutoTestRunner
     private static bool _waitingForWarp;
     private static HashSet<string> _preExistingSaves = new(StringComparer.OrdinalIgnoreCase);
     private static string? _createdTestSavePath;
+    private static Vector2 _butlerStartPos;
 
     private static readonly List<(string Name, bool Passed, string Detail)> Results = new();
 
@@ -671,6 +672,192 @@ internal static class AutoTestRunner
                 break;
 
             case 28:
+                // Phase 4 Tests (T19): Butler Hire, Upgrade, Seed Config & Artisan Toggle UI
+                Game1.exitActiveMenu();
+                var sd4 = ModEntry.SaveData!;
+                Game1.player.Money = 4_000_000;
+
+                var butlerMenu = new MercantileExchangeMenu(3);
+                Game1.activeClickableMenu = butlerMenu;
+
+                // MeadowFarm (idx 0): Hire Tier 1 Farmer (20,000g)
+                var farmerBtn = butlerMenu.TestEstateHireFarmerBtn(0);
+                butlerMenu.receiveLeftClick(farmerBtn.Center.X, farmerBtn.Center.Y);
+
+                // OakWinery (idx 1): Hire Tier 2 Master Steward (55,000g), cycle seed 3x to Parsnip (472), toggle artisan off & back on
+                var stewardBtn = butlerMenu.TestEstateHireStewardBtn(1, 0);
+                butlerMenu.receiveLeftClick(stewardBtn.Center.X, stewardBtn.Center.Y);
+
+                var seedBtn = butlerMenu.TestEstateSeedBtn(1);
+                for (int sc = 0; sc < 3; sc++)
+                    butlerMenu.receiveLeftClick(seedBtn.Center.X, seedBtn.Center.Y);
+
+                var artisanBtn = butlerMenu.TestEstateArtisanBtn(1);
+                butlerMenu.receiveLeftClick(artisanBtn.Center.X, artisanBtn.Center.Y);
+                butlerMenu.receiveLeftClick(artisanBtn.Center.X, artisanBtn.Center.Y);
+
+                var mRec = sd4.Estates[EstateMapBuilder.MeadowFarmId];
+                var oRec = sd4.Estates[EstateMapBuilder.OakWineryId];
+                Record("T19_ButlerHireAndConfigUI",
+                    mRec.ButlerTier == 1 && oRec.ButlerTier == 2 && oRec.AutoSeedItemId == "472" && oRec.AutoManageArtisan,
+                    $"MeadowTier={mRec.ButlerTier}, WineryTier={oRec.ButlerTier}, WinerySeed={oRec.AutoSeedItemId}, Artisan={oRec.AutoManageArtisan}");
+
+                QueueScreenshot("21_estate_butler_hired_ui.png", delayFrames: 6);
+                _phase = 29;
+                break;
+
+            case 29:
+                // Stock SuperSharedChest with seeds & fruit, stage mature crop + ready/empty Kegs in OakWinery, then warp there
+                Game1.exitActiveMenu();
+                SuperChestBridge.DeliverItemToStorageOrPlayer(ItemRegistry.Create("(O)472", 180));
+                SuperChestBridge.DeliverItemToStorageOrPlayer(ItemRegistry.Create("(O)268", 20));
+
+                var owPrep = Game1.getLocationFromName(EstateMapBuilder.OakWineryId)!;
+                // Ready Keg at (24, 15) holding Wine (O)348
+                var readyKeg = ItemRegistry.Create<SObject>("(BC)12");
+                readyKeg.TileLocation = new Vector2(24, 15);
+                var wineOut = ItemRegistry.Create<SObject>("(O)348");
+                readyKeg.heldObject.Value = wineOut;
+                readyKeg.readyForHarvest.Value = true;
+                owPrep.Objects[new Vector2(24, 15)] = readyKeg;
+
+                // Ensure empty Kegs at (25..27, 15) are idle & empty
+                for (int kx = 25; kx <= 27; kx++)
+                {
+                    if (!owPrep.Objects.TryGetValue(new Vector2(kx, 15), out var ek) || ek == null)
+                    {
+                        ek = ItemRegistry.Create<SObject>("(BC)12");
+                        ek.TileLocation = new Vector2(kx, 15);
+                        owPrep.Objects[new Vector2(kx, 15)] = ek;
+                    }
+                    ek.heldObject.Value = null;
+                    ek.readyForHarvest.Value = false;
+                    ek.MinutesUntilReady = 0;
+                }
+
+                // Stage mature Parsnip at (19, 15) right next to walkway, and ensure empty plot soil at (19, 16)
+                var matTile = new Vector2(19, 15);
+                owPrep.terrainFeatures.Remove(matTile);
+                var matDirt = new HoeDirt();
+                owPrep.terrainFeatures.Add(matTile, matDirt);
+                matDirt.plant("472", Game1.player, isFertilizer: false);
+                matDirt.crop?.growCompletely();
+                matDirt.state.Value = HoeDirt.watered;
+
+                owPrep.terrainFeatures.Remove(new Vector2(19, 16));
+                owPrep.Objects.Remove(new Vector2(19, 16));
+
+                EstateButlerEngine.EnsureButlerSpawnedForEstate(ModEntry.SaveData!, EstateMapBuilder.OakWineryId);
+                var spawnedNpc = owPrep.characters.FirstOrDefault(c => c.Name == EstateButlerEngine.GetButlerNpcName(EstateMapBuilder.OakWineryId));
+                if (spawnedNpc != null)
+                {
+                    spawnedNpc.Position = new Vector2(22 * 64f, 17 * 64f);
+                    _butlerStartPos = spawnedNpc.Position;
+                }
+
+                StartWarp(EstateMapBuilder.OakWineryId, 23, 18, 0);
+                _subWaitTicks = 0;
+                _phase = 40;
+                break;
+
+            case 40:
+                // Let live BFS run cleanly (~42 frames) so Butler walks visibly into frame beside crops & Kegs
+                _subWaitTicks++;
+                if (_subWaitTicks < 42)
+                    return;
+
+                var owLive = Game1.currentLocation!;
+                var liveNpc = owLive.characters.FirstOrDefault(c => c.Name == EstateButlerEngine.GetButlerNpcName(EstateMapBuilder.OakWineryId));
+                bool npcOk = liveNpc != null
+                    && liveNpc.Sprite != null
+                    && liveNpc.Sprite.SpriteWidth == 16
+                    && liveNpc.Sprite.SpriteHeight == 32
+                    && Vector2.Distance(liveNpc.Position, _butlerStartPos) >= 24f;
+
+                Record("T20_PhysicalButlerSpawnAndLiveBFSWalk", npcOk,
+                    $"Present={liveNpc != null}, Sprite={liveNpc?.Sprite?.SpriteWidth}x{liveNpc?.Sprite?.SpriteHeight}, MovedDist={(liveNpc != null ? Vector2.Distance(liveNpc.Position, _butlerStartPos) : 0f):0.0}px");
+
+                QueueScreenshot("22_oak_winery_butler_working.png", delayFrames: 4);
+                _phase = 41;
+                break;
+
+            case 41:
+                // Finish full sweep on OakWinery and assert Harvest, Till+Plant+Water, and Keg Collect+Refill
+                var sdWork = ModEntry.SaveData!;
+                var owRec = sdWork.Estates[EstateMapBuilder.OakWineryId];
+                EstateButlerEngine.PerformImmediateWorkSweep(sdWork, EstateMapBuilder.OakWineryId, 300, playFx: false);
+
+                var owAfter = Game1.getLocationFromName(EstateMapBuilder.OakWineryId)!;
+                bool plantedPlotOk = owAfter.terrainFeatures.TryGetValue(new Vector2(19, 16), out var ptf)
+                    && ptf is HoeDirt pd
+                    && pd.crop != null
+                    && pd.isWatered();
+                bool wineStored = SuperChestBridge.CountItemAvailable("(O)348") >= 1;
+                bool kegsRunning = owAfter.Objects.TryGetValue(new Vector2(24, 15), out var rkAfter)
+                    && rkAfter.heldObject.Value != null
+                    && rkAfter.MinutesUntilReady > 0
+                    && owAfter.Objects.TryGetValue(new Vector2(25, 15), out var ekAfter)
+                    && ekAfter.heldObject.Value != null
+                    && ekAfter.MinutesUntilReady > 0;
+
+                Record("T21_ButlerCropAndKegAutomation",
+                    owRec.TotalHarvestedByButler >= 1 && owRec.TotalArtisanProcessedByButler >= 2 && plantedPlotOk && wineStored && kegsRunning,
+                    $"Harvested={owRec.TotalHarvestedByButler}, ArtisanOps={owRec.TotalArtisanProcessedByButler}, Plot(19,16)Planted={plantedPlotOk}, WineStored={wineStored}, KegsRunning={kegsRunning}");
+
+                _phase = 42;
+                break;
+
+            case 42:
+                // T22: Zero-Save-Residue Despawn / Respawn verification
+                EstateButlerEngine.DespawnAllButlers();
+                int residCount = 0;
+                Utility.ForEachLocation(l =>
+                {
+                    residCount += l.characters.Count(c => c.Name != null && c.Name.StartsWith(EstateButlerEngine.NpcNamePrefix, StringComparison.Ordinal));
+                    return true;
+                });
+
+                EstateButlerEngine.RespawnActiveButlers(ModEntry.SaveData!);
+                int respawnCount = 0;
+                Utility.ForEachLocation(l =>
+                {
+                    respawnCount += l.characters.Count(c => c.Name != null && c.Name.StartsWith(EstateButlerEngine.NpcNamePrefix, StringComparison.Ordinal));
+                    return true;
+                });
+
+                Record("T22_ZeroSaveResidueDespawnRespawn", residCount == 0 && respawnCount == 2,
+                    $"AfterDespawn={residCount}, AfterRespawn={respawnCount}");
+                _phase = 43;
+                break;
+
+            case 43:
+                // T23: Butler Weekly Payroll Deduction & 3-Day Unpaid Resignation
+                var sdPay = ModEntry.SaveData!;
+                var payRec = sdPay.Estates[EstateMapBuilder.OakWineryId];
+                sdPay.DemandDepositBalance = 200_000;
+                payRec.NextButlerPayDueTotalDays = sdPay.LastProcessedTotalDays + 1;
+                int simPayDay = sdPay.LastProcessedTotalDays + 1;
+                long preSalaryDemand = sdPay.DemandDepositBalance;
+                EstateButlerEngine.ProcessDailyButlerTick(sdPay, simPayDay);
+                bool paidSalaryOk = sdPay.DemandDepositBalance <= preSalaryDemand - 55_000 && payRec.ButlerTier == 2 && payRec.ButlerUnpaidDays == 0;
+
+                // Now test 3 consecutive unpaid salary days -> automatic butler dismissal & NPC despawn
+                Game1.player.Money = 0;
+                sdPay.DemandDepositBalance = 0;
+                payRec.NextButlerPayDueTotalDays = simPayDay + 1;
+                for (int d = 1; d <= 4; d++)
+                    EstateButlerEngine.ProcessDailyButlerTick(sdPay, simPayDay + d);
+
+                var owResign = Game1.getLocationFromName(EstateMapBuilder.OakWineryId)!;
+                bool resignedCleanly = payRec.ButlerTier == 0
+                    && !owResign.characters.Any(c => c.Name == EstateButlerEngine.GetButlerNpcName(EstateMapBuilder.OakWineryId));
+
+                Record("T23_ButlerWeeklyPayrollAndResignation", paidSalaryOk && resignedCleanly,
+                    $"PaidSalary={paidSalaryOk}, ResignedCleanly={resignedCleanly}, FinalTier={payRec.ButlerTier}");
+                _phase = 44;
+                break;
+
+            case 44:
                 // Test T18: 3-day rent default safe evacuation returning Keg (BC)12 from MeadowFarm into SuperSharedChest!
                 var sdEvac = ModEntry.SaveData!;
                 int kegsBefore = SuperChestBridge.CountItemAvailable("(BC)12");
