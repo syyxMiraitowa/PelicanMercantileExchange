@@ -11,7 +11,8 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     private enum PageTab
     {
         Market = 0,
-        Bank = 1
+        Bank = 1,
+        Caravan = 2
     }
 
     private const int MenuW = 940;
@@ -19,10 +20,13 @@ public sealed class MercantileExchangeMenu : IClickableMenu
 
     private PageTab _activeTab = PageTab.Market;
     private MarketSector _selectedSector = MarketSector.ArtisanBrewery;
+    private MarketSector _futuresSector = MarketSector.ArtisanBrewery;
+    private int _selectedFuturesMarginIdx = 1;
 
     private readonly List<(PageTab Tab, ClickableComponent Bounds, Item Icon, string Title)> _topTabs = new();
     private readonly Dictionary<MarketSector, Item> _sectorIcons = new();
     private readonly Dictionary<MarketSector, Rectangle> _sectorRowRects = new();
+    private readonly Dictionary<string, Item> _orderItemIcons = new();
 
     private Rectangle _colorModeBtn;
 
@@ -39,6 +43,15 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     private readonly List<(string Id, Rectangle Rect)> _redeemCdBtns = new();
     private readonly List<(string Id, bool PayAll, Rectangle Rect)> _repayLoanBtns = new();
 
+    // ---- Phase 2: Caravan, Futures & Venture Controls ----
+    private readonly Rectangle[] _orderFulfillBtns = new Rectangle[3];
+    private Rectangle _futuresSectorBtn;
+    private readonly Rectangle[] _futuresMarginBtns = new Rectangle[3];
+    private Rectangle _futuresLongBtn;
+    private Rectangle _futuresShortBtn;
+    private readonly List<(string Id, Rectangle Rect)> _closeFuturesBtns = new();
+    private readonly Rectangle[] _ventureTierBtns = new Rectangle[3];
+
     private string _statusMessage = "";
     private bool _statusIsError;
     private string _hoverText = "";
@@ -53,6 +66,12 @@ public sealed class MercantileExchangeMenu : IClickableMenu
     internal Rectangle TestTermPlanBtn(int idx) => idx >= 0 && idx < _termPlanBtns.Length ? _termPlanBtns[idx] : Rectangle.Empty;
     internal Rectangle TestLoan7DayBtn => _loan7DayBtn;
     internal Rectangle TestLoan28DayBtn => _loan28DayBtn;
+    internal Rectangle TestFulfillOrderBtn(int idx) => idx >= 0 && idx < _orderFulfillBtns.Length ? _orderFulfillBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestFuturesSectorBtn => _futuresSectorBtn;
+    internal Rectangle TestFuturesMarginBtn(int idx) => idx >= 0 && idx < _futuresMarginBtns.Length ? _futuresMarginBtns[idx] : Rectangle.Empty;
+    internal Rectangle TestFuturesLongBtn => _futuresLongBtn;
+    internal Rectangle TestFuturesShortBtn => _futuresShortBtn;
+    internal Rectangle TestVentureTierBtn(int idx) => idx >= 0 && idx < _ventureTierBtns.Length ? _ventureTierBtns[idx] : Rectangle.Empty;
     internal string TestStatusMessage => _statusMessage;
 
     public MercantileExchangeMenu(int initialTab = 0)
@@ -63,13 +82,19 @@ public sealed class MercantileExchangeMenu : IClickableMenu
             MenuH,
             showUpperRightCloseButton: true)
     {
-        _activeTab = initialTab == 1 ? PageTab.Bank : PageTab.Market;
+        _activeTab = initialTab switch
+        {
+            1 => PageTab.Bank,
+            2 => PageTab.Caravan,
+            _ => PageTab.Market
+        };
 
         // Top Wooden Tabs
         int tabX = xPositionOnScreen + 32;
         int tabY = yPositionOnScreen - 56;
         _topTabs.Add((PageTab.Market, new ClickableComponent(new Rectangle(tabX, tabY, 172, 60), "Market"), ItemRegistry.Create("(O)348"), "今日行情"));
         _topTabs.Add((PageTab.Bank, new ClickableComponent(new Rectangle(tabX + 180, tabY, 172, 60), "Bank"), ItemRegistry.Create("(O)336"), "商业银行"));
+        _topTabs.Add((PageTab.Caravan, new ClickableComponent(new Rectangle(tabX + 360, tabY, 188, 60), "Caravan"), ItemRegistry.Create("(O)373"), "商队与风投"));
 
         foreach (var sec in MarketEngine.AllSectors)
         {
@@ -144,6 +169,31 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         int rightX = x0 + 484;
         _loan7DayBtn = new Rectangle(rightX + 14, y0 + 244, 192, 46);
         _loan28DayBtn = new Rectangle(rightX + 214, y0 + 244, 192, 46);
+
+        // Caravan Tab Controls
+        int ordCardX = x0 + 48;
+        int ordStartY = y0 + 152;
+        for (int i = 0; i < 3; i++)
+        {
+            int cy = ordStartY + i * 136;
+            _orderFulfillBtns[i] = new Rectangle(ordCardX + 402 - 110, cy + 78, 100, 38);
+        }
+
+        int rPanX = x0 + 476;
+        int futY = y0 + 72;
+        _futuresSectorBtn = new Rectangle(rPanX + 68, futY + 42, 348, 36);
+        for (int i = 0; i < 3; i++)
+        {
+            _futuresMarginBtns[i] = new Rectangle(rPanX + 16 + i * 64, futY + 86, 58, 38);
+        }
+        _futuresLongBtn = new Rectangle(rPanX + 214, futY + 86, 98, 38);
+        _futuresShortBtn = new Rectangle(rPanX + 318, futY + 86, 98, 38);
+
+        int venY = y0 + 344;
+        for (int i = 0; i < 3; i++)
+        {
+            _ventureTierBtns[i] = new Rectangle(rPanX + 16 + i * 136, venY + 46, 128, 46);
+        }
     }
 
     private int GetTypedAmount()
@@ -224,6 +274,10 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         else if (_activeTab == PageTab.Bank)
         {
             HandleBankTabClick(data, x, y);
+        }
+        else if (_activeTab == PageTab.Caravan)
+        {
+            HandleCaravanTabClick(data, x, y);
         }
     }
 
@@ -371,6 +425,28 @@ public sealed class MercantileExchangeMenu : IClickableMenu
                 return;
             }
         }
+        else if (_activeTab == PageTab.Caravan)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                if (_ventureTierBtns[i].Contains(x, y))
+                {
+                    var tier = CaravanEngine.VentureTiers[i];
+                    _hoverText = $"{tier.Name}（投资 {tier.CostGold:N0}g）\n{tier.Summary}";
+                    return;
+                }
+            }
+            if (_futuresLongBtn.Contains(x, y))
+            {
+                _hoverText = "5倍杠杆做多合约：若5天后该板块涨幅超成本即盈利；亏损达保证金 85% 将提前强制爆仓！";
+                return;
+            }
+            if (_futuresShortBtn.Contains(x, y))
+            {
+                _hoverText = "5倍杠杆做空合约：若未来5天该板块回调下跌即盈利；反向上涨亏损达 85% 将提前爆仓！";
+                return;
+            }
+        }
     }
 
     private Color GetTrendColor(float mult)
@@ -446,9 +522,13 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         {
             DrawMarketTab(b, data, val);
         }
-        else
+        else if (_activeTab == PageTab.Bank)
         {
             DrawBankTab(b, data);
+        }
+        else
+        {
+            DrawCaravanTab(b, data);
         }
 
         base.draw(b);
@@ -865,6 +945,288 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         }
 
         // Bottom Status Toast Feedback
+        DrawStatusMessage(b, x0, y0);
+    }
+
+    private void HandleCaravanTabClick(EconomySaveData data, int x, int y)
+    {
+        CaravanEngine.EnsureWeeklyOrders(data, BankEngine.GetEffectiveToday(data));
+
+        for (int i = 0; i < Math.Min(3, data.CaravanOrders.Count); i++)
+        {
+            if (_orderFulfillBtns[i].Contains(x, y))
+            {
+                bool ok = CaravanEngine.TryFulfillOrder(data, data.CaravanOrders[i].Id, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "coin" : "cancel");
+                return;
+            }
+        }
+
+        if (_futuresSectorBtn.Contains(x, y))
+        {
+            int nextIdx = ((int)_futuresSector + 1) % MarketEngine.AllSectors.Length;
+            _futuresSector = MarketEngine.AllSectors[nextIdx];
+            Game1.playSound("smallSelect");
+            return;
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            if (_futuresMarginBtns[i].Contains(x, y))
+            {
+                _selectedFuturesMarginIdx = i;
+                Game1.playSound("smallSelect");
+                return;
+            }
+        }
+
+        int chosenMargin = CaravanEngine.FuturesMarginPresets[Math.Clamp(_selectedFuturesMarginIdx, 0, 2)];
+        if (_futuresLongBtn.Contains(x, y))
+        {
+            bool ok = CaravanEngine.TryOpenFutures(data, _futuresSector, isLong: true, chosenMargin, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "purchaseClick" : "cancel");
+            return;
+        }
+        if (_futuresShortBtn.Contains(x, y))
+        {
+            bool ok = CaravanEngine.TryOpenFutures(data, _futuresSector, isLong: false, chosenMargin, out string msg);
+            SetStatus(msg, !ok);
+            Game1.playSound(ok ? "purchaseClick" : "cancel");
+            return;
+        }
+
+        foreach (var (id, rect) in _closeFuturesBtns.ToList())
+        {
+            if (rect.Contains(x, y))
+            {
+                bool ok = CaravanEngine.TryCloseFuturesEarly(data, id, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "coin" : "cancel");
+                return;
+            }
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            if (_ventureTierBtns[i].Contains(x, y))
+            {
+                bool ok = CaravanEngine.TryDispatchVenture(data, i, out string msg);
+                SetStatus(msg, !ok);
+                Game1.playSound(ok ? "purchaseClick" : "cancel");
+                return;
+            }
+        }
+    }
+
+    // ========================================================================
+    // TAB 3: CARAVAN WHOLESALE ORDERS, 20% MARGIN FUTURES & OCEAN VENTURES
+    // ========================================================================
+    private void DrawCaravanTab(SpriteBatch b, EconomySaveData data)
+    {
+        int x0 = xPositionOnScreen;
+        int y0 = yPositionOnScreen;
+        int today = BankEngine.GetEffectiveToday(data);
+        CaravanEngine.EnsureWeeklyOrders(data, today);
+        _closeFuturesBtns.Clear();
+
+        // Left Panel: Weekly Wholesale Caravan Orders
+        Rectangle leftPanel = new(x0 + 32, y0 + 72, 434, 510);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), leftPanel.X, leftPanel.Y, leftPanel.Width, leftPanel.Height, Color.White, 1f, false);
+
+        Utility.drawTextWithShadow(
+            b,
+            $"【商队周度批发订单】 (商会声望: {data.MercantilePrestige})",
+            Game1.smallFont,
+            new Vector2(leftPanel.X + 18, leftPanel.Y + 16),
+            new Color(122, 54, 24));
+
+        Utility.drawTextWithShadow(
+            b,
+            "1.55x~2.0x高价锁单 | 无倾销降价 | 优先扣大箱子",
+            Game1.smallFont,
+            new Vector2(leftPanel.X + 18, leftPanel.Y + 46),
+            Color.DimGray);
+
+        for (int i = 0; i < Math.Min(3, data.CaravanOrders.Count); i++)
+        {
+            var ord = data.CaravanOrders[i];
+            Rectangle card = new(leftPanel.X + 16, y0 + 152 + i * 136, leftPanel.Width - 32, 126);
+            b.Draw(Game1.staminaRect, card, ord.Completed ? new Color(230, 242, 224) : new Color(248, 238, 218));
+            DrawBorder(b, card, 1, ord.Completed ? new Color(72, 146, 84) : new Color(184, 144, 102));
+
+            if (!_orderItemIcons.TryGetValue(ord.QualifiedItemId, out Item? iconItem))
+            {
+                iconItem = ItemRegistry.Create(ord.QualifiedItemId);
+                _orderItemIcons[ord.QualifiedItemId] = iconItem;
+            }
+            iconItem.drawInMenu(b, new Vector2(card.X + 2, card.Y + 4), 0.65f, 1f, 0.86f, StackDrawType.Hide, Color.White, false);
+
+            int remDays = Math.Max(0, ord.DeadlineTotalDays - today);
+            Utility.drawTextWithShadow(
+                b,
+                $"{ord.ItemDisplayName} x{ord.RequiredCount}（剩{remDays}天）",
+                Game1.smallFont,
+                new Vector2(card.X + 60, card.Y + 10),
+                ord.Completed ? new Color(36, 122, 56) : Game1.textColor);
+
+            DrawScaledSmallText(
+                b,
+                $"采购：{ord.ClientName} | 声望 +{ord.PrestigeReward}",
+                new Vector2(card.X + 60, card.Y + 44),
+                Color.DimGray,
+                0.86f);
+
+            int avail = SuperChestBridge.CountItemAvailable(ord.QualifiedItemId);
+            DrawScaledSmallText(
+                b,
+                $"锁价 {ord.LockedUnitPrice:N0}g | 进度 {ord.DeliveredCount}/{ord.RequiredCount}",
+                new Vector2(card.X + 12, card.Y + 76),
+                new Color(142, 46, 32),
+                0.85f);
+
+            DrawScaledSmallText(
+                b,
+                $"可用库存：{avail} 个",
+                new Vector2(card.X + 12, card.Y + 100),
+                avail > 0 ? new Color(34, 122, 56) : Color.Gray,
+                0.82f);
+
+            DrawPillButton(b, _orderFulfillBtns[i], ord.Completed ? "已完单" : "一键交割");
+        }
+
+        // Right Top Panel: 20% Margin Sector Futures (5x Leverage)
+        Rectangle futPanel = new(x0 + 476, y0 + 72, 432, 262);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), futPanel.X, futPanel.Y, futPanel.Width, futPanel.Height, Color.White, 1f, false);
+
+        Utility.drawTextWithShadow(
+            b,
+            "【板块远期期货】20%保证金 · 5倍杠杆",
+            Game1.smallFont,
+            new Vector2(futPanel.X + 16, futPanel.Y + 14),
+            new Color(42, 78, 146));
+
+        Utility.drawTextWithShadow(b, "标的:", Game1.smallFont, new Vector2(futPanel.X + 16, futPanel.Y + 48), Game1.textColor);
+        float fMult = data.SectorMultipliers.GetValueOrDefault(_futuresSector, 1.0f);
+        DrawPillButton(b, _futuresSectorBtn, $"{MarketEngine.GetSectorName(_futuresSector)} ({fMult * 100f:0}%) [点此切换]");
+
+        for (int i = 0; i < 3; i++)
+        {
+            int m = CaravanEngine.FuturesMarginPresets[i];
+            bool activeM = _selectedFuturesMarginIdx == i;
+            DrawPillButton(b, _futuresMarginBtns[i], $"{m / 10000}万", highlighted: activeM);
+        }
+        DrawPillButton(b, _futuresLongBtn, "做多看涨");
+        DrawPillButton(b, _futuresShortBtn, "做空看跌");
+
+        int fCardY = futPanel.Y + 134;
+        if (data.ActiveFutures.Count == 0)
+        {
+            Utility.drawTextWithShadow(
+                b,
+                "暂无持仓期货（5天到期结算，亏损85%爆仓）。",
+                Game1.smallFont,
+                new Vector2(futPanel.X + 16, fCardY + 16),
+                Color.Gray);
+        }
+        else
+        {
+            foreach (var c in data.ActiveFutures)
+            {
+                Rectangle fCard = new(futPanel.X + 16, fCardY, futPanel.Width - 32, 54);
+                int pnl = CaravanEngine.ComputeFuturesPnL(data, c);
+                b.Draw(Game1.staminaRect, fCard, new Color(246, 236, 214));
+                DrawBorder(b, fCard, 1, new Color(184, 146, 106));
+
+                Color pnlCol = pnl == 0 ? Game1.textColor : GetTrendColor(pnl > 0 ? 1.25f : 0.75f);
+                string dirLabel = c.IsLong ? "做多" : "做空";
+                DrawScaledSmallText(
+                    b,
+                    $"{MarketEngine.GetSectorName(c.Sector)}·{dirLabel} 保{c.MarginLocked / 10000}万 盈亏 {(pnl >= 0 ? "+" : "")}{pnl:N0}g",
+                    new Vector2(fCard.X + 8, fCard.Y + 5),
+                    pnlCol,
+                    0.85f);
+
+                float curM = data.SectorMultipliers.GetValueOrDefault(c.Sector, 1.0f);
+                int rem = Math.Max(0, c.SettleTotalDays - today);
+                DrawScaledSmallText(
+                    b,
+                    $"建仓 {c.EntryMultiplier * 100f:0}% -> 现价 {curM * 100f:0}% | 剩{rem}天",
+                    new Vector2(fCard.X + 8, fCard.Y + 29),
+                    Color.DimGray,
+                    0.80f);
+
+                Rectangle closeBtn = new(fCard.Right - 76, fCard.Y + 10, 68, 34);
+                DrawPillButton(b, closeBtn, "平仓");
+                _closeFuturesBtns.Add((c.Id, closeBtn));
+                fCardY += 60;
+            }
+        }
+
+        // Right Bottom Panel: 3-Day Ocean Caravan Cash Ventures
+        Rectangle venPanel = new(x0 + 476, y0 + 344, 432, 238);
+        drawTextureBox(b, Game1.menuTexture, new Rectangle(0, 256, 60, 60), venPanel.X, venPanel.Y, venPanel.Width, venPanel.Height, Color.White, 1f, false);
+
+        string netSign = data.TotalVentureNetProfit > 0 ? "+" : "";
+        Utility.drawTextWithShadow(
+            b,
+            $"【远洋风投】战绩: {netSign}{data.TotalVentureNetProfit:N0}g",
+            Game1.smallFont,
+            new Vector2(venPanel.X + 16, venPanel.Y + 14),
+            data.TotalVentureNetProfit >= 0 ? new Color(138, 64, 24) : new Color(188, 42, 42));
+
+        string[] tierLabels = { "近海 10万", "宝石海 45万", "帝国 120万" };
+        for (int i = 0; i < 3; i++)
+        {
+            DrawPillButton(b, _ventureTierBtns[i], tierLabels[i]);
+        }
+
+        int vY = venPanel.Y + 100;
+        if (data.ActiveVentures.Count == 0)
+        {
+            DrawScaledSmallText(
+                b,
+                "暂无在途商船（3天开奖：获珍宝或海难亏损）",
+                new Vector2(venPanel.X + 16, vY + 6),
+                Color.Gray,
+                0.88f);
+            vY += 34;
+        }
+        else
+        {
+            foreach (var v in data.ActiveVentures)
+            {
+                int rem = Math.Max(0, v.ReturnTotalDays - today);
+                DrawScaledSmallText(
+                    b,
+                    $"航行中：{v.TierName} ({v.InvestedGold / 10000}万g) · 剩{rem}天返港",
+                    new Vector2(venPanel.X + 16, vY),
+                    new Color(44, 88, 146),
+                    0.86f);
+                vY += 26;
+            }
+        }
+
+        int logY = Math.Max(vY + 4, venPanel.Y + 158);
+        if (data.RecentCaravanLogs.Count > 0 && logY < venPanel.Bottom - 26)
+        {
+            DrawScaledSmallText(b, "最近商队战报：", new Vector2(venPanel.X + 16, logY), new Color(108, 68, 42), 0.82f);
+            logY += 22;
+            foreach (string log in data.RecentCaravanLogs.Take(2))
+            {
+                if (logY > venPanel.Bottom - 20) break;
+                string clipped = log.Length > 28 ? log[..28] + "..." : log;
+                DrawScaledSmallText(b, clipped, new Vector2(venPanel.X + 16, logY), Color.DimGray, 0.80f);
+                logY += 20;
+            }
+        }
+
+        DrawStatusMessage(b, x0, y0);
+    }
+
+    private void DrawStatusMessage(SpriteBatch b, int x0, int y0)
+    {
         if (!string.IsNullOrEmpty(_statusMessage))
         {
             Utility.drawTextWithShadow(
@@ -876,9 +1238,13 @@ public sealed class MercantileExchangeMenu : IClickableMenu
         }
     }
 
-    private static void DrawPillButton(SpriteBatch b, Rectangle rect, string text)
+    private static void DrawPillButton(SpriteBatch b, Rectangle rect, string text, bool highlighted = false)
     {
         bool hov = rect.Contains(Game1.getOldMouseX(), Game1.getOldMouseY());
+        Color tint = highlighted
+            ? new Color(255, 224, 152)
+            : (hov ? new Color(255, 236, 196) : Color.White);
+
         drawTextureBox(
             b,
             Game1.menuTexture,
@@ -887,7 +1253,7 @@ public sealed class MercantileExchangeMenu : IClickableMenu
             rect.Y,
             rect.Width,
             rect.Height,
-            hov ? new Color(255, 236, 196) : Color.White,
+            tint,
             1f,
             drawShadow: false);
 

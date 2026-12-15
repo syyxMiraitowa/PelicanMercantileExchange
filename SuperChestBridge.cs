@@ -80,4 +80,109 @@ public static class SuperChestBridge
 
         return new StockpileValuation(true, stacks, baseVal, marketVal, topHint);
     }
+
+    public static int CountItemAvailable(string qualifiedItemId)
+    {
+        if (string.IsNullOrEmpty(qualifiedItemId))
+            return 0;
+
+        int total = 0;
+        if (TryGetSuperChestInventory(out Inventory? globalInv) && globalInv != null)
+        {
+            for (int i = 0; i < globalInv.Count; i++)
+            {
+                Item? item = globalInv[i];
+                if (item != null && item.QualifiedItemId == qualifiedItemId)
+                    total += item.Stack;
+            }
+        }
+
+        if (Game1.player?.Items != null)
+        {
+            for (int i = 0; i < Game1.player.Items.Count; i++)
+            {
+                Item? item = Game1.player.Items[i];
+                if (item != null && item.QualifiedItemId == qualifiedItemId)
+                    total += item.Stack;
+            }
+        }
+
+        return total;
+    }
+
+    public static int ConsumeItem(string qualifiedItemId, int maxToConsume)
+    {
+        if (string.IsNullOrEmpty(qualifiedItemId) || maxToConsume <= 0)
+            return 0;
+
+        int remaining = maxToConsume;
+        int consumed = 0;
+
+        void DeductFromList(IList<Item?> list)
+        {
+            for (int i = 0; i < list.Count && remaining > 0; i++)
+            {
+                Item? item = list[i];
+                if (item == null || item.QualifiedItemId != qualifiedItemId || item.Stack <= 0)
+                    continue;
+
+                int take = Math.Min(remaining, item.Stack);
+                item.Stack -= take;
+                remaining -= take;
+                consumed += take;
+                if (item.Stack <= 0)
+                    list[i] = null;
+            }
+        }
+
+        if (TryGetSuperChestInventory(out Inventory? globalInv) && globalInv != null)
+            DeductFromList(globalInv);
+
+        if (remaining > 0 && Game1.player?.Items != null)
+            DeductFromList(Game1.player.Items);
+
+        return consumed;
+    }
+
+    public static string DeliverItemToStorageOrPlayer(Item? item)
+    {
+        if (item == null)
+            return "";
+
+        if (TryGetSuperChestInventory(out Inventory? globalInv) && globalInv != null)
+        {
+            for (int i = 0; i < globalInv.Count; i++)
+            {
+                Item? existing = globalInv[i];
+                if (existing != null && existing.canStackWith(item) && existing.Stack < existing.maximumStackSize())
+                {
+                    int add = Math.Min(item.Stack, existing.maximumStackSize() - existing.Stack);
+                    existing.Stack += add;
+                    item.Stack -= add;
+                    if (item.Stack <= 0)
+                        return "已存入超级大箱子";
+                }
+            }
+
+            if (item.Stack > 0)
+            {
+                globalInv.Add(item);
+                return "已存入超级大箱子";
+            }
+        }
+
+        if (Game1.player != null)
+        {
+            if (Game1.player.addItemToInventoryBool(item))
+                return "已放入随身背包";
+
+            if (Game1.currentLocation != null)
+            {
+                Game1.createItemDebris(item, Game1.player.Position, -1, Game1.currentLocation);
+                return "背包已满，已掉落至脚下";
+            }
+        }
+
+        return "待领取";
+    }
 }

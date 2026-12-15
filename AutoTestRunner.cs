@@ -478,6 +478,65 @@ internal static class AutoTestRunner
                 break;
 
             case 19:
+                // Phase 2 Tests: Caravan Wholesale Orders, 20% Margin Futures, & 3-Day Ocean Ventures
+                Game1.exitActiveMenu();
+                var sdCaravan = ModEntry.SaveData!;
+                sdCaravan.CreditScore = 720;
+                CaravanEngine.EnsureWeeklyOrders(sdCaravan, BankEngine.GetEffectiveToday(sdCaravan), forceRefresh: true);
+                var caravanMenu = new MercantileExchangeMenu(0);
+                Game1.activeClickableMenu = caravanMenu;
+
+                // Click Tab 2 ("商队与风投")
+                var tab2 = caravanMenu.TestGetTabBounds(2);
+                caravanMenu.receiveLeftClick(tab2.Center.X, tab2.Center.Y);
+                Record("T10_CaravanOrdersReady", sdCaravan.CaravanOrders.Count == 3, $"Orders={sdCaravan.CaravanOrders.Count}");
+
+                // Stage exact required item count into SuperSharedChest and click [一键交割]
+                var ord0 = sdCaravan.CaravanOrders[0];
+                int needQty = ord0.RequiredCount;
+                int preGold = Game1.player.Money;
+                SuperChestBridge.DeliverItemToStorageOrPlayer(ItemRegistry.Create(ord0.QualifiedItemId, needQty));
+                caravanMenu.receiveLeftClick(caravanMenu.TestFulfillOrderBtn(0).Center.X, caravanMenu.TestFulfillOrderBtn(0).Center.Y);
+                int expectedPay = needQty * ord0.LockedUnitPrice;
+                Record("T11_CaravanFulfillFromSuperChest", ord0.Completed && Game1.player.Money >= preGold + expectedPay,
+                    $"Item={ord0.ItemDisplayName} x{needQty}, Completed={ord0.Completed}, GoldDelta={Game1.player.Money - preGold:N0}g (Expected >={expectedPay:N0}g)");
+
+                // Fund player and open 2 Futures contracts (Long + Short) + 2 Ocean Ventures
+                Game1.player.Money = 2_500_000;
+                caravanMenu.receiveLeftClick(caravanMenu.TestFuturesMarginBtn(1).Center.X, caravanMenu.TestFuturesMarginBtn(1).Center.Y);
+                caravanMenu.receiveLeftClick(caravanMenu.TestFuturesLongBtn.Center.X, caravanMenu.TestFuturesLongBtn.Center.Y);
+                caravanMenu.receiveLeftClick(caravanMenu.TestFuturesSectorBtn.Center.X, caravanMenu.TestFuturesSectorBtn.Center.Y);
+                caravanMenu.receiveLeftClick(caravanMenu.TestFuturesShortBtn.Center.X, caravanMenu.TestFuturesShortBtn.Center.Y);
+                caravanMenu.receiveLeftClick(caravanMenu.TestVentureTierBtn(0).Center.X, caravanMenu.TestVentureTierBtn(0).Center.Y);
+                caravanMenu.receiveLeftClick(caravanMenu.TestVentureTierBtn(2).Center.X, caravanMenu.TestVentureTierBtn(2).Center.Y);
+
+                Record("T12_FuturesAndVentureUI", sdCaravan.ActiveFutures.Count == 2 && sdCaravan.ActiveVentures.Count == 2,
+                    $"Futures={sdCaravan.ActiveFutures.Count}, Ventures={sdCaravan.ActiveVentures.Count}, Msg={caravanMenu.TestStatusMessage}");
+
+                QueueScreenshot("15_caravan_futures_venture_active.png", delayFrames: 6);
+                _phase = 20;
+                break;
+
+            case 20:
+                // Simulate 5 days -> settle 3-day ocean ventures & 5-day futures contracts cleanly
+                var sdSettle = ModEntry.SaveData!;
+                for (int d = 0; d < 5; d++)
+                {
+                    int nextD = sdSettle.LastProcessedTotalDays + 1;
+                    MarketEngine.AdvanceDailyMarket(sdSettle, nextD, isFirstInit: false);
+                    BankEngine.ProcessDailyBankTick(sdSettle, nextD);
+                    CaravanEngine.ProcessDailyCaravanTick(sdSettle, nextD);
+                    sdSettle.LastProcessedTotalDays = nextD;
+                }
+                Record("T13_FuturesAndVentureSettlement",
+                    sdSettle.ActiveFutures.Count == 0 && sdSettle.ActiveVentures.Count == 0 && sdSettle.RecentCaravanLogs.Count >= 3,
+                    $"ActiveFutures={sdSettle.ActiveFutures.Count}, ActiveVentures={sdSettle.ActiveVentures.Count}, Logs={sdSettle.RecentCaravanLogs.Count}, NetProfit={sdSettle.TotalVentureNetProfit:+#,##0;-#,##0;0}g");
+
+                QueueScreenshot("16_caravan_settled_results.png", delayFrames: 6);
+                _phase = 21;
+                break;
+
+            case 21:
                 Game1.exitActiveMenu();
                 FinishAndExit();
                 break;

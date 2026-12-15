@@ -38,6 +38,43 @@ public sealed class BankLoanRecord
     public int OverdueDays { get; set; } = 0;
 }
 
+public sealed class CaravanOrderRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string ClientName { get; set; } = "";
+    public string QualifiedItemId { get; set; } = "";
+    public string ItemDisplayName { get; set; } = "";
+    public int RequiredCount { get; set; }
+    public int DeliveredCount { get; set; }
+    public int LockedUnitPrice { get; set; }
+    public int DeadlineTotalDays { get; set; }
+    public int PrestigeReward { get; set; }
+    public bool Completed { get; set; }
+    public int RemainingCount => Math.Max(0, RequiredCount - DeliveredCount);
+}
+
+public sealed class FuturesContractRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public MarketSector Sector { get; set; }
+    public bool IsLong { get; set; } // true = 做多看涨, false = 做空看跌
+    public int NotionalAmount { get; set; }
+    public int MarginLocked { get; set; } // 20% 保证金 (5倍杠杆)
+    public float EntryMultiplier { get; set; }
+    public int OpenTotalDays { get; set; }
+    public int SettleTotalDays { get; set; } // OpenTotalDays + 5
+}
+
+public sealed class OceanVentureRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public int TierIndex { get; set; }
+    public string TierName { get; set; } = "";
+    public int InvestedGold { get; set; }
+    public int DepartTotalDays { get; set; }
+    public int ReturnTotalDays { get; set; } // DepartTotalDays + 3
+}
+
 public sealed class EconomySaveData
 {
     public const string SaveDataKey = "Antigravity.PelicanMercantileExchange.SaveData.v1";
@@ -68,6 +105,14 @@ public sealed class EconomySaveData
     public List<BankLoanRecord> ActiveLoans { get; set; } = new();
     public List<string> RecentBankLogs { get; set; } = new();
 
-    // ---- Reserved Extensible State for Phases 2 ~ 5 ----
+    // ---- Phase 2: Caravan Wholesale Orders, Futures & Ocean Ventures ----
+    public int LastCaravanRefreshWeek { get; set; } = -1;
+    public List<CaravanOrderRecord> CaravanOrders { get; set; } = new();
+    public List<FuturesContractRecord> ActiveFutures { get; set; } = new();
+    public List<OceanVentureRecord> ActiveVentures { get; set; } = new();
+    public List<string> RecentCaravanLogs { get; set; } = new();
+    public long TotalVentureNetProfit { get; set; } = 0;
+
+    // ---- Reserved Extensible State for Phases 3 ~ 5 ----
     public Dictionary<string, string> ExtensionData { get; set; } = new();
 }

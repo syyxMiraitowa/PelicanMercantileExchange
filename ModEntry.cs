@@ -147,6 +147,7 @@ public sealed class ModEntry : Mod
         }
 
         MarketEngine.EnsureInitialized(SaveData);
+        CaravanEngine.EnsureWeeklyOrders(SaveData, SaveData.LastProcessedTotalDays >= 0 ? SaveData.LastProcessedTotalDays : Game1.Date.TotalDays);
 
         GameLocation? town = Game1.getLocationFromName("Town");
         if (town?.Map != null)
@@ -164,9 +165,16 @@ public sealed class ModEntry : Mod
             bool isInit = SaveData.LastProcessedTotalDays < 0;
             MarketEngine.AdvanceDailyMarket(SaveData, today, isFirstInit: isInit);
             var bankNotes = isInit ? new List<string>() : BankEngine.ProcessDailyBankTick(SaveData, today);
+            var caravanNotes = isInit ? new List<string>() : CaravanEngine.ProcessDailyCaravanTick(SaveData, today);
+            if (isInit)
+                CaravanEngine.EnsureWeeklyOrders(SaveData, today);
             SaveData.LastProcessedTotalDays = today;
 
             foreach (string note in bankNotes)
+            {
+                Game1.addHUDMessage(new HUDMessage(note, HUDMessage.newQuest_type));
+            }
+            foreach (string note in caravanNotes)
             {
                 Game1.addHUDMessage(new HUDMessage(note, HUDMessage.newQuest_type));
             }
@@ -298,7 +306,7 @@ public sealed class ModEntry : Mod
     {
         helper.ConsoleCommands.Add(
             "pme_open",
-            "立即打开《星露谷商会与商业银行》主界面（用法：pme_open [market|bank]）。",
+            "立即打开《星露谷商会与商业银行》主界面（用法：pme_open [market|bank|caravan]）。",
             (_, args) =>
             {
                 if (!Context.IsWorldReady || SaveData == null)
@@ -306,9 +314,24 @@ public sealed class ModEntry : Mod
                     Monitor.Log("请先加载一个游戏存档！", LogLevel.Warn);
                     return;
                 }
-                int tab = (args.Length > 0 && args[0].Equals("bank", StringComparison.OrdinalIgnoreCase)) ? 1 : 0;
+                int tab = 0;
+                if (args.Length > 0)
+                {
+                    if (args[0].Equals("bank", StringComparison.OrdinalIgnoreCase)) tab = 1;
+                    else if (args[0].Equals("caravan", StringComparison.OrdinalIgnoreCase)) tab = 2;
+                }
                 Game1.activeClickableMenu = new MercantileExchangeMenu(tab);
                 Monitor.Log("已打开商会与银行界面。", LogLevel.Info);
+            });
+
+        helper.ConsoleCommands.Add(
+            "pme_caravan_refresh",
+            "强制刷新本周商队大宗高价批发订单。",
+            (_, _) =>
+            {
+                if (!Context.IsWorldReady || SaveData == null) return;
+                CaravanEngine.EnsureWeeklyOrders(SaveData, BankEngine.GetEffectiveToday(SaveData), forceRefresh: true);
+                Monitor.Log($"已刷新 {SaveData.CaravanOrders.Count} 笔高价商队批发订单。", LogLevel.Info);
             });
 
         helper.ConsoleCommands.Add(
@@ -345,8 +368,9 @@ public sealed class ModEntry : Mod
                     int simDay = baseDay + i;
                     MarketEngine.AdvanceDailyMarket(SaveData, simDay, isFirstInit: false);
                     var notes = BankEngine.ProcessDailyBankTick(SaveData, simDay);
+                    var cNotes = CaravanEngine.ProcessDailyCaravanTick(SaveData, simDay);
                     SaveData.LastProcessedTotalDays = simDay;
-                    foreach (string n in notes)
+                    foreach (string n in notes.Concat(cNotes))
                         Monitor.Log("  " + n, LogLevel.Info);
                 }
                 Monitor.Log($"已模拟结算 {days} 天的市场行情与银行利息/存贷款账期！活期余额={SaveData.DemandDepositBalance:N0}g，信用分={SaveData.CreditScore}。", LogLevel.Info);
